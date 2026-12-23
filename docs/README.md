@@ -1,11 +1,12 @@
 # Mythen documentation
 
-The files are working drafts. Begin with the [discovery summary](_meta/DISCOVERY.md) for the review queue and [current checkpoint](_meta/STATUS.md) to continue work. No implementation or release has been verified.
+The owner approved the [discovery scope](_meta/DISCOVERY.md) at Gate 1. The [Gate 2 plan](_meta/PLAN.md) explains how to complete and review the existing drafts. Read the [current checkpoint](_meta/STATUS.md) to resume work. No implementation or release has been verified.
 
 ## 1. Find a document
 
 | I want to | Read |
 | --- | --- |
+| Review the order, dependencies and remaining decisions | [Technical documentation plan](_meta/PLAN.md) |
 | Understand the product, audiences and success criteria | [Product requirements](planning/PRD.md) |
 | Understand the architecture and failure paths | [Blueprint](planning/BLUEPRINT.md) |
 | Review the screens, onboarding and accessibility | [Design](planning/DESIGN.md) |
@@ -32,7 +33,7 @@ Research notes preserve examples, external sources and alternatives. Check movin
 
 ## 3. Files and identifiers
 
-- `_meta/` contains the current checkpoint and discovery review. `planning/` describes intended behavior. `research/` holds supporting evidence. `implementation/` records what was observed in actual builds.
+- `_meta/` contains the checkpoint, approved discovery scope and review plan. `planning/` describes intended behavior. `research/` holds supporting evidence. `implementation/` records what was observed in actual builds.
 - `decisions/`, `change-requests/` and `learnings/` contain one record per item plus an index. `changelog/` holds pending fragments and release summaries. Create restricted security records only when an audit or incident occurs.
 - FR and NFR identify functional and quality requirements. SEC identifies a security control. RISK identifies a risk. UI identifies a screen. DEC, CR and LRN identify records. Preserve IDs through renames.
 - Use a three-digit record number, lowercase slug and one file per item. Number phases with two digits. Keep one row per release in the root index.

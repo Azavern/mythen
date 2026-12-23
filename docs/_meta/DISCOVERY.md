@@ -1,12 +1,12 @@
-# Discovery summary and review queue
+# Mythen discovery summary
 
-Updated 2026-12-23 · Gate 1 ready for owner review · [Resume here](STATUS.md)
+Gate 1 approved by the product owner on 2026-12-23 · [Gate 2 plan](PLAN.md) · [Resume here](STATUS.md)
 
 The interview takes place in Indonesian. Project files use English. Save working drafts in the [project repository](https://github.com/Azavern/mythen) during discovery. Writing a draft does not approve a milestone or authorize an application build.
 
 ## 1. Summary for Gate 1
 
-**Decision requested.** Review the personal Android scope and the order of later work. Acceptance would allow the documentation plan to proceed to review. Technical proposals, numerical targets, later platform details, publication spending and implementation still need separate evidence or decisions.
+**Approval recorded.** The owner accepted the discovery scope and the order of later work reviewed at commit `1c2cc7d` and requested technical planning. The approval covers the FINAL entries. Assumptions and open questions keep their status. Framework selection, numerical targets, publication spending and implementation still need separate evidence or decisions.
 
 **First successful journey.** A beginner practices without a server, rents a VPS directly, verifies the host and approves each setup action. They get a real reply through their chosen tool. An experienced user skips practice, starts another session on a second host and can return to the correct running task after an interruption. Telegram remains optional throughout.
 
@@ -57,17 +57,9 @@ Publication fees and channels are explicitly deferred until release planning. Se
 
 **Proposed review boundaries.** Resolve recovery, persistence, Android compatibility and notification feasibility during technical design and controlled trials. Keep shared access and later platform details in their own milestone reviews. Confirm reporting, legal scope, store eligibility and any spending before public distribution. The owner can reopen any item during review.
 
-## 3. Documentation plan for review
+## 3. Handoff to technical planning
 
-| Order | Output | Dependency and check |
-| --- | --- | --- |
-| 1 | [PRD](../planning/PRD.md) | Reconcile the owner answers, glossary, scope, later milestones and acceptance cases |
-| 2 | [Blueprint](../planning/BLUEPRINT.md) | Trace each case to a component, state owner and recovery outcome |
-| 3 | [Security](../planning/SECURITY.md), [design](../planning/DESIGN.md) and [engineering](../planning/GUIDELINES.md) | Review in parallel once the contracts are stable. Align consent, permissions, accessibility and tests |
-| 4 | [Agent instructions](../../AGENTS.md) | Confirm reading paths, authority and real commands |
-| 5 | [Traceability](../traceability.md) and [navigation](../README.md) | Check every identifier in both directions, internal links, unverified claims and evidence boundaries |
-
-Gate 1 reviews discovery. Gate 2 reviews this sequence. Review each document, then use Gate 3 for the consistency audit. Maintain the files throughout these reviews. Implementation needs a separate request and a bounded phase. There is no implied approval from a commit.
+Use the [technical documentation plan](PLAN.md) for the proposed sequence, responsibilities, risk checks and owner reviews. The [decision index](../decisions/README.md) holds the 13 individual choices that informed discovery. The [matrix](../traceability.md) owns requirement delivery status. Gate 1 did not change any delivery status.
 
 ## 4. Research map
 

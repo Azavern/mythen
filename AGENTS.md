@@ -1,13 +1,13 @@
 # Working on Mythen
 
-Mythen is an Android-first client for user-controlled AI tools. It connects to user infrastructure and supplies no AI account or hosted backend. The owner directs the product and agents handle technical work. The project is in discovery with incremental documentation, before application implementation.
+Mythen is an Android-first client for user-controlled AI tools. It connects to user infrastructure and supplies no AI account or hosted backend. The owner directs the product and agents handle technical work. Read the current checkpoint for the authorized stage and next review.
 
 ## 1. Read before acting
 
 | Task | Required reading |
 | --- | --- |
 | Every task | This file, [status](docs/_meta/STATUS.md), [map](docs/README.md) and relevant user instructions |
-| Continuing discovery | [Discovery summary](docs/_meta/DISCOVERY.md) and the affected draft |
+| Planning or reviewing documents | [Discovery summary](docs/_meta/DISCOVERY.md), [technical documentation plan](docs/_meta/PLAN.md) and the affected draft |
 | Changing behavior | [PRD](docs/planning/PRD.md), [blueprint](docs/planning/BLUEPRINT.md) and [matrix](docs/traceability.md) |
 | Auth, network, secrets, logs, storage or dependencies | [Security](docs/planning/SECURITY.md) and [blueprint](docs/planning/BLUEPRINT.md) |
 | UI | [Design](docs/planning/DESIGN.md) |

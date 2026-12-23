@@ -1,10 +1,10 @@
 # Mythen working state
 
-Updated 2026-12-23 · Discovery ready for Gate 1 review · No review gate has passed.
+Updated 2026-12-23 · Gate 1 approved · Technical documentation planning · Gate 2 pending
 
 ## 1. Resume here
 
-Read [the map](../README.md), [discovery](DISCOVERY.md) and [the matrix](../traceability.md) before editing. The owner wants English files updated as the Indonesian interview progresses. Save each answer in the affected file, update its links and replace this checkpoint. Keep draft review distinct from implementation consent.
+The owner approved [discovery](DISCOVERY.md) at revision `1c2cc7d` on 2026-12-23 and requested technical planning. Review [the Gate 2 plan](PLAN.md), [the map](../README.md) and [the matrix](../traceability.md). Keep the English files current during the Indonesian interview. This approval covers discovery alone.
 
 ## 2. Owner decisions
 
@@ -26,6 +26,8 @@ Read [the map](../README.md), [discovery](DISCOVERY.md) and [the matrix](../trac
 
 ## 4. Evidence and next action
 
-The working repository is [Azavern/mythen](https://github.com/Azavern/mythen). Drafts cover 50 functional needs, 10 quality targets, 16 screens and 21 security controls. There is no application build, release or license file yet. Review the discovery scope with the owner. After explicit Gate 1 acceptance, prepare the document plan for Gate 2, including dependencies, unresolved questions and verification steps.
+The working repository is [Azavern/mythen](https://github.com/Azavern/mythen). The plan covers 43 personal Android features, 10 quality targets and seven later features. No individual draft has passed its own review. There is no application build, release or license file yet.
 
-[VERIFIED: `node docs/_meta/check-docs.mjs`, 2026-12-23] The structure check covered 36 Markdown files, 241 local links and 60 requirement mappings. Notifications, session continuity, backup, restore, cleanup, provider integration and device support remain [UNTESTED].
+**Next decision.** Review the work sequence, responsibilities and evidence boundaries at Gate 2. After acceptance, start the PRD review with section 3.3 of the plan. Retain existing IDs and separate owner decisions from proposed design details. No implementation phase is authorized.
+
+[VERIFIED: `node docs/_meta/check-docs.mjs`, 2026-12-23] The structure check covered 37 Markdown files, 261 local links and 60 requirement mappings. A separate comparison found all 60 IDs exactly once across the nine review groups. Application behavior remains [UNTESTED].
