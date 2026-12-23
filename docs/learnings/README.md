@@ -20,3 +20,5 @@ Record a recurring error, a costly trap or a technique proven by evidence that a
 
 | ID | Title | Status | Record |
 | --- | --- | --- | --- |
+| LRN-001 | JSch 0.2.16 on Android needs BouncyCastle for Ed25519 and X25519 | Active | [LRN-001](LRN-001-jsch-android-ed25519-bcprov.md) |
+| LRN-002 | SSH private key paste UX needs in-app keygen, file import, and format validation | Active | [LRN-002](LRN-002-ssh-key-import-ux.md) |
