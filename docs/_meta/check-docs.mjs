@@ -60,6 +60,47 @@ for (const row of get("planning/PRD").split("\n").filter(line => /^\| N?FR-/.tes
 const screens = ids("planning/DESIGN", /^\| (UI-\d{2}) \|/gm);
 const controls = ids("planning/SECURITY", /^\| (SEC-\d{3}) \|/gm);
 const components = ids("planning/BLUEPRINT", /^\| ([A-Z]{3,}) \|/gm);
+
+// These checks cover the review tables, not just the primary matrix assignments.
+function rowsInSection(name, heading) {
+  const lines = get(name).split("\n");
+  const start = lines.findIndex(line => line.startsWith(heading));
+  check(start >= 0, name + " missing section " + heading);
+  const rows = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^#{2,4} /.test(line)) break;
+    if (line.startsWith("| ")) rows.push(line.split("|").slice(1, -1).map(cell => cell.trim()));
+  }
+  return rows;
+}
+for (const [heading, label] of [["## 2. ", "threat"], ["### 3.1 ", "enforcement"]]) {
+  const coverage = new Set();
+  for (const row of rowsInSection("planning/SECURITY", heading).slice(2)) {
+    const refs = row.join(" ").match(/\bSEC-\d{3}\b/g) ?? [];
+    check(refs.length && row.every(Boolean), label + " row incomplete: " + row[0]);
+    for (const id of refs) {
+      check(controls.has(id), label + " references unknown " + id);
+      coverage.add(id);
+    }
+  }
+  for (const id of controls) check(coverage.has(id), id + " missing " + label + " coverage");
+}
+for (const row of rowsInSection("planning/SECURITY", "## 3. ").slice(2)) {
+  const [id, protection, basis, owner, denial] = row;
+  check(controls.has(id) && protection && basis && denial, id + " incomplete control");
+  check(components.has(owner) || owner === "Release reviewer", id + " invalid control owner");
+}
+const design = get("planning/DESIGN");
+const navigation = design.match(/^\x60{3}mermaid\n([\s\S]*?)^\x60{3}/m)?.[1] ?? "";
+const nodes = new Set(navigation.match(/\bUI-\d{2}\b/g) ?? []);
+for (const id of nodes) check(screens.has(id), "Unknown screen in navigation " + id);
+for (const line of design.split("\n").filter(line => /^\| UI-\d{2} \|/.test(line))) {
+  const [id, behavior, exit, en, idLocale, walkthrough] = line.split("|").slice(1, -1).map(cell => cell.trim());
+  check(nodes.has(id), id + " missing navigation node");
+  check(behavior && exit && walkthrough && [en, idLocale].every(value => /^\x60[^\x60]+\x60$/.test(value)),
+    id + " missing behavior, sample label or walkthrough");
+}
+
 const seen = new Set();
 const used = new Set();
 let testReferences = 0;

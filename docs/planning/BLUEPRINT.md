@@ -2,13 +2,13 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.8 | 2026-12-23 | Pending architecture review against [PRD 0.8](PRD.md) | Product owner |
+| 0.8 | 2026-12-23 | Approved at revision `f3eac64` against [PRD 0.8](PRD.md) | Product owner |
 
 ## 1. System boundaries
 
 The phone connects to each user-selected VPS independently. On the personal path the phone manages navigation, authorization prompts and session routing. The VPS runs the user's tools. The selected model can run on that VPS or at a provider chosen by the user. No Mythen account, relay, public API, notification backend or model proxy is required.
 
-**Review boundary.** The [product baseline](PRD.md) and linked [decisions](../decisions/README.md) constrain this proposal. All implementation paths below are [UNTESTED]. A candidate library, protocol example or host image does not confer support. No application stack is selected here.
+**Approval boundary.** The [product baseline](PRD.md) and linked [decisions](../decisions/README.md) constrain this architecture. All implementation paths below are [UNTESTED]. A candidate library, protocol example or host image does not confer support. No application stack is selected here.
 
 ```mermaid
 flowchart LR
