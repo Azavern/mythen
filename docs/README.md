@@ -1,6 +1,6 @@
 # Mythen documentation
 
-The owner approved the [discovery scope](_meta/DISCOVERY.md) at Gate 1. The [Gate 2 plan](_meta/PLAN.md) explains how to complete and review the existing drafts. Read the [current checkpoint](_meta/STATUS.md) to resume work. No implementation or release has been verified.
+The owner approved the [discovery scope](_meta/DISCOVERY.md) and the [Gate 2 plan](_meta/PLAN.md). Start with the [product requirements](planning/PRD.md) for the first document review. Read the [current checkpoint](_meta/STATUS.md) to resume work. No implementation or release has been verified.
 
 ## 1. Find a document
 
@@ -47,4 +47,4 @@ Read the matching FR or NFR row in the PRD, then follow the matrix to the compon
 
 ## 5. Check the documentation
 
-From the project root, run `node docs/_meta/check-docs.mjs` with a recent Node.js installation. The check runs offline. It checks local Markdown targets, table shape, decision index entries and the primary identifiers in the matrix. It does not validate external websites, evaluate requirement wording or test an app.
+From the project root, run `node docs/_meta/check-docs.mjs` with a recent Node.js installation. The check runs offline. It checks local Markdown targets, table shape, decision index entries, the Given/When/Then format and the matrix references to requirements, supporting PRD sections, components, screens and controls. It does not validate external websites, evaluate requirement wording or test an app.

@@ -2,11 +2,11 @@
 
 | Version | Date | Review | Owner | Discovery baseline |
 | --- | --- | --- | --- | --- |
-| 0.1 | 2026-12-23 | Gate 2 pending | Product owner | [Gate 1 approved](DISCOVERY.md) at revision `1c2cc7d` |
+| 0.1 | 2026-12-23 | Gate 2 approved | Product owner | [Gate 1 approved](DISCOVERY.md) at revision `1c2cc7d` |
 
 ## 1. What Gate 2 decides
 
-Approve the order, responsibilities and acceptance checks for completing the English project documents. Start with the existing product requirements. Use the approved scope to resolve contradictions and keep new proposals visible. The product owner reviews each document separately. After the final consistency review, a separate decision will be needed to start any implementation phase.
+The product owner approved the order, responsibilities and acceptance checks at revision `09fe9ae` on 2026-12-23. Begin with the existing product requirements. Use the approved scope to resolve contradictions and keep new proposals visible. The product owner reviews each document separately. After the final consistency review, a separate decision will be needed to start any implementation phase.
 
 **The first outcome is stable personal use on Android.** A beginner can reach a real model response on a host they control. A developer can switch among multiple live tasks without sending input to the wrong server. Both can decline optional services. The first release must work without a Mythen-operated server or a paid development dependency.
 

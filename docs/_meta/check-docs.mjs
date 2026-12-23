@@ -52,16 +52,29 @@ function ids(name, pattern) {
   return result;
 }
 const needs = ids("planning/PRD", /^\| ((?:FR|NFR)-\d{3}) \|/gm);
+const sections = ids("planning/PRD", /^#{2,4} (\d+(?:\.\d+)*)\.? /gm);
+for (const row of get("planning/PRD").split("\n").filter(line => /^\| N?FR-/.test(line))) {
+  const [id, priority, description, scenario] = row.split("|").slice(1, -1).map(cell => cell.trim());
+  check(priority && description && /^Given .+\bwhen .+\bthen .+/i.test(scenario), id + " incomplete acceptance scenario");
+}
 const screens = ids("planning/DESIGN", /^\| (UI-\d{2}) \|/gm);
 const controls = ids("planning/SECURITY", /^\| (SEC-\d{3}) \|/gm);
 const components = ids("planning/BLUEPRINT", /^\| ([A-Z]{3,}) \|/gm);
 const seen = new Set();
 const used = new Set();
+let testReferences = 0;
 for (const row of get("traceability").split("\n").filter(line => /^\| (?:NFR|FR)-/.test(line))) {
   const [id, title, component, screen, control, test, phase, status] = row.split("|").slice(1, -1).map(value => value.trim());
   check(needs.has(id) && !seen.has(id), "Unknown or repeated " + id);
   seen.add(id);
-  check(title && test?.includes(id), "Missing scenario for " + id);
+  const [family, scenario, references, ...unexpected] = (test ?? "").split(" · ");
+  check(title && family && scenario === id && !unexpected.length, "Invalid test entry for " + id);
+  const targets = references?.split(", ") ?? [];
+  check(targets.length > 0 && new Set(targets).size === targets.length, id + " needs distinct PRD test sections");
+  for (const section of targets) {
+    check(sections.has(section), id + " missing PRD section " + section);
+    testReferences++;
+  }
   for (const [key, catalog] of [[component, components], [screen, screens], [control, controls]]) {
     check(catalog.has(key), id + " invalid reference " + key);
     used.add(key);
@@ -77,7 +90,7 @@ for (const file of docs.keys()) {
   }
 }
 const total = { markdown: docs.size, localLinks, externalUrlsNotTested: external.size,
-  requirements: needs.size, screens: screens.size, controls: controls.size, components: components.size };
+  requirements: needs.size, testReferences, screens: screens.size, controls: controls.size, components: components.size };
 console.log(JSON.stringify(total));
 if (errors.length) {
   for (const message of errors) console.error(message);

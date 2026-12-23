@@ -1,10 +1,10 @@
 # Mythen working state
 
-Updated 2026-12-23 · Gate 1 approved · Technical documentation planning · Gate 2 pending
+Updated 2026-12-23 · Gates 1 and 2 approved · Product requirements review
 
 ## 1. Resume here
 
-The owner approved [discovery](DISCOVERY.md) at revision `1c2cc7d` on 2026-12-23 and requested technical planning. Review [the Gate 2 plan](PLAN.md), [the map](../README.md) and [the matrix](../traceability.md). Keep the English files current during the Indonesian interview. This approval covers discovery alone.
+On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d` and [the Gate 2 plan](PLAN.md) at `09fe9ae`. The [PRD](../planning/PRD.md) is the first document under review. Read [the map](../README.md) and [the matrix](../traceability.md) before editing. Keep the English files current during the Indonesian interview.
 
 ## 2. Owner decisions
 
@@ -28,6 +28,6 @@ The owner approved [discovery](DISCOVERY.md) at revision `1c2cc7d` on 2026-12-23
 
 The working repository is [Azavern/mythen](https://github.com/Azavern/mythen). The plan covers 43 personal Android features, 10 quality targets and seven later features. No individual draft has passed its own review. There is no application build, release or license file yet.
 
-**Next decision.** Review the work sequence, responsibilities and evidence boundaries at Gate 2. After acceptance, start the PRD review with section 3.3 of the plan. Retain existing IDs and separate owner decisions from proposed design details. No implementation phase is authorized.
+**Next decision.** Review PRD 0.8. Sections 5.1 and 8.2 through 8.5 address the six cases in plan section 3.3. The proposed measurements, defaults and compatibility questions remain open in PRD section 12. After owner approval, review the blueprint, starting with personal SSH and agent control capabilities. No implementation phase is authorized.
 
-[VERIFIED: `node docs/_meta/check-docs.mjs`, 2026-12-23] The structure check covered 37 Markdown files, 261 local links and 60 requirement mappings. A separate comparison found all 60 IDs exactly once across the nine review groups. Application behavior remains [UNTESTED].
+[VERIFIED: `node docs/_meta/check-docs.mjs`, 2026-12-23] Checked 37 Markdown files, 274 local links, 60 primary mappings and 68 supporting section references. Four in-memory negative cases detected an invalid section, duplicate section, wrong ID and incomplete scenario. A separate comparison with `09fe9ae` found no changed priorities, primary assignments or delivery states. All six external PRD references were consulted separately. Application behavior remains [UNTESTED].
