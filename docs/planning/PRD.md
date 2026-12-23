@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.5 | 2026-12-23 | Draft for review | Product owner |
+| 0.6 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Executive summary
 
@@ -98,6 +98,9 @@ MoSCoW priorities apply to the personal Android release. “Won’t in personal 
 | FR-042 | Must | Create an encrypted personal backup of independently selected app settings, VPS profiles and device-only Chat history. | Given one unique marker per category, when each of the seven nonempty selections is exported and restored on a fresh device, then exactly the selected categories return and no unselected marker appears. |
 | FR-043 | Must | Exclude credentials, trust grants and action approvals from backup and restore. | Given a connected profile with a pending approval, when the profile is restored, then it is disconnected, no stored authentication secret or grant returns and the user must verify the server and configure credentials before connecting. |
 | FR-044 | Must | Restore only validated, selected backup content without silently overwriting existing data. | Given a populated phone, when the user cancels or supplies a damaged, incompatible or locked archive without valid authorization, then no existing profile, chat or preference changes and no network action runs. |
+| FR-045 | Must | Default new Terminal and Agent sessions to persistent mode when supported by the selected host and tool. | Given a supported route and a running test task, when Android closes Mythen and the user reconnects, then the surviving original task is reachable with the same identity and exactly one execution. |
+| FR-046 | Must | Allow temporary sessions and disclose when persistence is unavailable before starting work. | Given a capable host with a temporary selection or a route without verified persistence, when the user opens a session, then the launch screen shows the risk of disconnection and no installation or silent mode change occurs. |
+| FR-047 | Must | Distinguish disconnecting the phone from ending the remote session. | Given a live persistent session, when the user disconnects, then no termination request is sent. When the user explicitly ends it, Mythen reports termination only after confirmation from the correct host. |
 
 ## 7. Non-functional requirements
 
@@ -170,6 +173,8 @@ flowchart TD
 | Harness | The client that connects, routes input, presents state and supervises user-configured tools |
 | Workspace | Projects, access policy and services scoped to an owner and host |
 | Session | An identified interaction bound to a host, account, workspace, member and tool |
+| Persistent session | A remote Terminal or Agent session that supports returning to the same surviving process after a client disconnect |
+| Temporary session | A Terminal or Agent session without a promise of reattachment. This setting does not determine Chat storage or CLI logging |
 | Controller | The sole authorized writer for a live session at a given time |
 | Terminal | Raw interactive input and output for a shell or command-line interface (CLI) |
 | Agent | A supervised tool with capabilities advertised by an integration |
@@ -190,6 +195,7 @@ See the [discovery register](../_meta/DISCOVERY.md) for continuity, recovery, ta
 | 0.3 | 2026-12-23 | Added independent time and storage limits and acceptance tests for all four configurations. |
 | 0.4 | 2026-12-23 | Added per-batch confirmation and opt-in automatic cleanup under [DEC-010](../decisions/DEC-010-cleanup-consent.md). |
 | 0.5 | 2026-12-23 | Added selective encrypted backup and restore under [DEC-011](../decisions/DEC-011-selective-backup.md). Distinguished local restore from VPS reconnection. |
+| 0.6 | 2026-12-23 | Added [DEC-012](../decisions/DEC-012-session-persistence.md), temporary fallback and explicit disconnect and stop behavior. |
 
 ## 14. References
 

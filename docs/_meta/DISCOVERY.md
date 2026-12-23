@@ -16,6 +16,7 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 | B · Features | [DEC-003](../decisions/DEC-003-setup.md) and [DEC-004](../decisions/DEC-004-sessions.md). Include Terminal, Agent and Chat, major providers, custom connections and self-hosting. | FINAL |
 | B · Scope order | [DEC-002](../decisions/DEC-002-rollout.md) and [DEC-005](../decisions/DEC-005-workspaces.md). Personal Android before shared workspaces. | FINAL |
 | C · Stability | Proposed reference trial of two hosts, three sessions, 100 selections and 20 interruptions. Set final thresholds on the target phone. | ASSUMPTION |
+| C · Continuity | [DEC-012](../decisions/DEC-012-session-persistence.md). Prefer persistent Terminal and Agent sessions where supported. Allow temporary sessions. | FINAL |
 | C · Availability | No service SLA from Mythen. Measure host recovery, application state and remote process loss independently. Formal recovery objectives remain open. | OPEN |
 | D · Connectivity | [DEC-001](../decisions/DEC-001-infrastructure.md). Ubuntu and Debian guided, other Linux manual. | FINAL |
 | D · Platform choices | Compare Tauri, Flutter and native implementations on the same device. Exact versions, data store and CI environment are pending. | OPEN |
@@ -38,9 +39,9 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 
 | Order | Subject | Working proposal | What resolves it |
 | --- | --- | --- | --- |
-| 1 | Disconnected work | Offer persistent remote sessions when supported. Preserve unresolved delivery status and never replay input. | Owner preference for continuity, then test logout policy, network loss, process death and reboot |
+| 1 | Alerts while closed | Keep in-app status independent. Offer an optional generic Telegram alert from the user's VPS for verified events. | Owner choice on third-party delivery, followed by cost, privacy and device checks |
 | 2 | Recovery | Use an independent host console and per-device keys. Compare a clean reconnect with a selective restore. | Exercise replacement, revoked access and loss of the only backup |
-| 3 | Notifications | Use in-app refresh first. Consider optional user-managed status alerts. | Validate cost, permission, privacy, network loss and delivery when the phone is locked |
+| 3 | Persistence support | Check the selected host and tool independently before promising reattachment. | Exercise connection loss, last logout, phone process death, a changed controller and host reboot |
 | 4 | Compatibility | Begin with supported Ubuntu LTS and Debian Stable images. Select versions, CPU families, minimum OS and resource profiles per tool. | Engineering records a reproducible test matrix and stack selection |
 | 5 | Shared access | Enforce member limits on the VPS. Consider scoped invitations and read-only snapshots. | Owner review of sharing, retention, export and deletion plus isolation tests |
 | 6 | Product experience | Calibrate KPIs, themes, accessibility and reporting needs. | Observe both audiences on a physical phone |

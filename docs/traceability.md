@@ -50,6 +50,9 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-042 | Selective encrypted backup | STORE | UI-15 | SEC-018 | Round trip · FR-042 | | PLANNED |
 | FR-043 | Credential and approval exclusion | STORE | UI-15 | SEC-018 | Isolation · FR-043 | | PLANNED |
 | FR-044 | Safe restore and conflict handling | STORE | UI-15 | SEC-019 | Recovery · FR-044 | | PLANNED |
+| FR-045 | Persistent sessions by default | SESSION | UI-06 | SEC-020 | Continuity · FR-045 | | PLANNED |
+| FR-046 | Temporary selection and fallback | SESSION | UI-06 | SEC-003 | Capability · FR-046 | | PLANNED |
+| FR-047 | Disconnect and end session | SESSION | UI-06 | SEC-020 | Lifecycle · FR-047 | | PLANNED |
 | NFR-001 | Routing accuracy | SESSION | UI-06 | SEC-004 | Stress · NFR-001 | | PLANNED |
 | NFR-002 | Interruption safety | SESSION | UI-06 | SEC-008 | Fault · NFR-002 | | PLANNED |
 | NFR-003 | UI response | APP | UI-06 | SEC-004 | Performance · NFR-003 | | PLANNED |

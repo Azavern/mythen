@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.5 | 2026-12-23 | Draft for review | Product owner |
+| 0.6 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Purpose and data classes
 
@@ -53,6 +53,7 @@ Reference families include [OWASP MASVS](https://mas.owasp.org/MASVS/), [Android
 | SEC-017 | Bind retention to the authorized owner, personal workspace, store and current rule. Reject stale or unauthorized removal | MASVS Storage | STORE | Change the active profile, disable the rule or append a message after preview. Verify no stale deletion crosses an identity or store boundary |
 | SEC-018 | Encrypt selected portable data and omit credentials, trust grants, unselected content and approvals | MASVS Storage | STORE | Use distinct synthetic markers for secrets, categories and grants. Inspect decrypted test records and temporary files for forbidden fields |
 | SEC-019 | Authenticate and validate the entire archive before committing selected changes. Treat restored data as inactive | MASVS Crypto and Code | STORE | Try a truncated archive, wrong passphrase, unsupported version and cancelled restore. Verify unchanged data, zero connections and zero granted actions |
+| SEC-020 | Verify principal, host lifetime, remote instance, access policy and controller before reattachment, input or stop | MASVS Auth | SESSION | Reuse a display name after restart, revoke access or change controllers. Reject stale input, approvals and stop requests |
 
 ## 4. Authentication, authorization and sessions
 
@@ -63,6 +64,12 @@ Reference families include [OWASP MASVS](https://mas.owasp.org/MASVS/), [Android
 5. On revocation, invalidate grants, interrupt affected streams, deny queued requests and remove access to credentials. Distinguish a failed stop from a confirmed stop. A shared OS account cannot safely enforce unrelated member roles.
 
 **Lost phone.** From an independent console revoke the device key, active sessions, VPN access and workspace grants. Rotate exposed provider credentials, then enroll a fresh device. Verify that the previous credentials no longer grant access. A local profile deletion cannot revoke a server-side key.
+
+### 4.1 Persistent session boundaries
+
+Under [DEC-012](../decisions/DEC-012-session-persistence.md), remote work can continue while Mythen is locked or disconnected. Revalidate permissions before exposing output or restoring control. A session reference is a locator only. Never accept a matching name, restored profile or old notification as proof of authority. A terminal multiplexer is not an isolation boundary for members using the same OS account.
+
+On revocation, prevent further access from the revoked identity and check whether the host actually stopped affected work. When the result is unknown, warn the operator that the process may still be running. Never signal a replacement process based on a reused name or process number.
 
 ## 5. Data protection and deletion
 
@@ -163,6 +170,7 @@ Review boundaries before coding. Add negative tests with each change. Use static
 | 0.3 | 2026-12-23 | Added SEC-017 for personal retention and stale cleanup requests. |
 | 0.4 | 2026-12-23 | Defined one-time consent and revocation checks for automatic personal cleanup. |
 | 0.5 | 2026-12-23 | Added SEC-018 and SEC-019 for encrypted export and safe restore. |
+| 0.6 | 2026-12-23 | Added SEC-020 for verified reattachment and scoped termination. |
 
 ## 13. References
 

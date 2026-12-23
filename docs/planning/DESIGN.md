@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.5 | 2026-12-23 | Draft for review | Product owner |
+| 0.6 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Principles and tone
 
@@ -89,7 +89,7 @@ flowchart TD
 | UI-03 | Select host, key or password, port and account. Verify fingerprint before login | Block a changed identity. On Windows also offer This PC |
 | UI-04 | Present one proposed action, target, effect, masked input, risk and recovery | Decline stops progression. Unknown results require inspection |
 | UI-05 | Use the interactive shell with visible host and session | Show read-only or disconnected state. Never feed a draft to another session |
-| UI-06 | Group sessions by VPS or use the chosen layout | Preserve inactive drafts, selection, scroll and pending approvals |
+| UI-06 | Choose Terminal or Agent session lifetime and see it in every switcher layout | Preserve selection and drafts. Revalidate pending approvals before enabling input |
 | UI-07 | Show real agent progress, available autonomy, changes and pending requests | For terminal-only tools explain missing features and offer Terminal |
 | UI-08 | Select a model. Show the processing destination and the history location separately. Keep Chat tool-free | Distinguish interrupted replies from failed saves. Retrying a save must not send the prompt again |
 | UI-09 | Configure CLI, API, custom endpoint or self-hosted model. Verify a reply | Show prerequisite, account, quota, compatibility or capacity errors separately |
@@ -111,6 +111,21 @@ flowchart TD
 ### 6.2 Switching and recovery
 
 Open two sessions named Build under different hosts. Receive a request in one while editing the other. Highlight the waiting session with text and an icon. Preserve keyboard focus until the user switches. On return from a network loss, verify the request again. Show the last observed time if verification fails.
+
+#### Session lifetime in UI-06
+
+Show the host and tool above **Persistent** and **Temporary** when starting a session. Preselect Persistent when supported. Keep the effective mode visible alongside connection state. When the route cannot reattach, explain the temporary fallback and offer a deliberate choice. Never convert a running session by switching views.
+
+| Situation | Suggested wording or action |
+| --- | --- |
+| Persistent session | Work can continue on this VPS after you disconnect. Usage charges may continue. |
+| Temporary session | A disconnect may end this session. Mythen may be unable to reconnect to it. |
+| Disconnect | Leave the remote task running when supported. Explain the risk for temporary sessions |
+| End session | Show the specific server and task. Explain the scope of the stop before confirmation |
+| Stop status unknown | We lost contact before the server confirmed the stop. Check the session before trying again. |
+| Original session missing | The original session is no longer available. Offer a separate action to start a new session |
+
+Use separate labels for session lifetime and Chat history. Choosing a temporary terminal is not a promise that its CLI keeps no logs.
 
 ### 6.3 History choices
 
@@ -193,6 +208,7 @@ Use original or appropriately licensed assets and record provenance. Pair a host
 | 0.3 | 2026-12-23 | Added independent limit controls and proposed usage previews. |
 | 0.4 | 2026-12-23 | Separated a one-time cleanup confirmation from the automatic setting. |
 | 0.5 | 2026-12-23 | Added UI-15, category selection, conflict preview and post-restore sign-in. |
+| 0.6 | 2026-12-23 | Added the session lifetime selector, disconnect and stop copy, and recovery states. |
 
 ## 11. References
 

@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.5 | 2026-12-23 | Draft for review | Product owner |
+| 0.6 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. System boundaries
 
@@ -47,7 +47,7 @@ flowchart LR
 | Shared client | Tauri 2, Rust and xterm.js | Potential code reuse. Verify WebView selection, keyboard composition, ordered output and bridge isolation |
 | Shared client | Flutter and Dart | Shared widgets. Check terminal maintenance, IME, SSH host verification and native key integration |
 | Connectivity | SSH over a reachable address or user VPN | Direct access needs a permitted route. Verify identity even inside a VPN. No automatic firewall changes |
-| Continuity | Existing tmux where available, direct shell fallback | Test detach, reattach, logout behavior and restart. An ordinary login alone cannot promise restoration |
+| Continuity | Verified terminal multiplexer or native agent reattachment, temporary route otherwise | Test detachment, last logout and restart separately. Disclose any fallback before launch |
 | Data | Local profile database and platform key store | Use identifiers for secrets. Compare transactional migration, backup exclusion and device loss |
 | Collaboration | Owner-managed helper over a private channel | Extra maintenance. Require enforceable membership before exposing managed features |
 
@@ -102,7 +102,7 @@ erDiagram
 | Profile | profileId, host, port, pin, account, keyRef | Device. Remove locally after confirmation. Distinguish from server revocation |
 | Workspace, membership | workspaceId, principalId, policyVersion, expiry | Owner VPS for managed access. Personal sessions use a local owner identity |
 | Route | routeId, executionTarget, origin, model, credentialRef, capabilities | Scoped to host and principal. Recheck when destination changes |
-| Session | opaqueId, remoteId, hostEpoch, controllerEpoch, lastObservedAt | Local reference and remote process. A reboot invalidates process bindings |
+| Session | opaqueId, remoteId, hostEpoch, controllerEpoch, lifetimeMode, lastObservedAt | Local reference and remote process. A reboot invalidates process bindings |
 | Action | actionId, sessionId, epoch, intent, expiry, outcome | Issuing integration. Confirm only while still valid |
 | Conversation | workspaceId, authorId, conversationId, historyMode | [DEC-008](../decisions/DEC-008-chat-history.md) governs persistence. Temporary identifiers exist only in memory |
 | Share | authorId, recipientId, selection, expiry | [UNDECIDED] Consider a separate read-only snapshot only after an explicit preview and grant |
@@ -211,6 +211,29 @@ Track transport, remote process and task state independently. A connected transp
 
 Controller exclusivity does not prevent two processes from writing one file. For managed edits, reserve a project path per writer or offer isolated worktrees. Reject stale patches against changed content. For unrestricted terminals, warn that external writers cannot be controlled. Never discard an existing change to resolve a conflict automatically.
 
+### 7.1 Selecting a session lifetime
+
+Use [DEC-012](../decisions/DEC-012-session-persistence.md) when creating Terminal and Agent sessions. A user's explicit temporary choice takes priority. Check the specific host, account, tool and integration version. A different tool on the same VPS can have a different result.
+
+| Evidence at launch | Effective choice | What the user can expect |
+| --- | --- | --- |
+| Verified detach and reattach for this terminal | Persistent by default | Reconnect to the same surviving terminal |
+| Agent supports identifying a live run and safely restoring its controller | Persistent by default | Retrieve the live state, refresh any pending action and resume supervision |
+| Only a saved conversation, CLI login or surviving shell is available | Temporary for Agent unless a separate supported path exists | Reopen history or use Terminal where available. Never claim the original agent is attached |
+| Support is unavailable, unverified or failed during creation | Explain before continuing | Choose a temporary session, cancel or enter guided setup where available |
+
+For Terminal, evaluate [tmux](https://man.openbsd.org/tmux.1) as a candidate. Check host logout policy and session settings. Discovering an installed binary alone is insufficient. For Agent, validate the integration's own event and approval channel. An approved setup step may install a missing dependency. Session creation must not install one implicitly.
+
+### 7.2 Reconnection and stopping
+
+1. Record the effective mode and opaque session reference after the remote target confirms creation. If the response is lost, reconcile before starting any replacement. Keep controller credentials out of exports.
+2. On phone lock, hide protected UI and block input. On transport loss, mark the last observation stale. Neither event ends remote work. Unattended execution stays within the existing autonomy policy and never resolves a pending approval by itself.
+3. Reconnect through a verified host and account. Match the workspace, principal, server lifetime, remote instance and controller generation. Reject a name-only match. If a different controller is active, keep this view read-only.
+4. Refresh task state and pending actions before enabling input. When a process has ended or the VPS rebooted, offer a new session separately. If status is uncertain, preserve that uncertainty. Never replay the prompt or infer success.
+5. Disconnect releases the client connection. End session targets only the verified remote instance after explicit user action. If the tool cannot stop underlying child tasks, state that limitation. If the result is lost, inspect status before offering another stop request.
+
+**Acceptance fixture.** Use two equally named sessions on separate hosts with distinct run IDs. Test a long-running terminal command and an agent waiting for confirmation. Lock the phone, change networks and kill the Android client in separate trials. Check one execution, one controller and zero automatic approvals. Repeat after changing the host identity, expiring membership, disabling persistence, ending the process and rebooting the VPS. A stale session must never attach to a replacement with the same label.
+
 ## 8. Infrastructure and deployment
 
 1. Develop on Windows with local fixtures. Use disposable hosts on an existing machine for integration where practical.
@@ -279,6 +302,7 @@ Only documentation is in scope for this draft. Revisit module boundaries after t
 | 0.3 | 2026-12-23 | Proposed retention evaluation, stale-preview checks and a worked size calculation. |
 | 0.4 | 2026-12-23 | Added cleanup authority, interruption handling and a revocation test. |
 | 0.5 | 2026-12-23 | Defined portable backup fields and proposed validation, conflict handling and recovery. |
+| 0.6 | 2026-12-23 | Defined capability selection, reattachment and stopping for persistent and temporary sessions. |
 
 ## 14. References
 

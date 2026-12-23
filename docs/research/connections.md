@@ -65,7 +65,7 @@ A beginner should be able to choose and rent a VPS, secure the first connection 
 
 **SSH over a user-managed network.** The user first establishes connectivity through their own network or VPN. Mythen connects to the reachable private address and still verifies host identity. [WireGuard](https://www.wireguard.com/quickstart/) requires a viable path between peers. An overlay such as [Tailscale](https://tailscale.com/docs/concepts/control-data-planes) adds a coordination service and can involve relays. Treat it as an optional user choice.
 
-**SSH with a persistent terminal on the VPS.** The proposed default adds [tmux](https://man.openbsd.org/tmux) for sessions that can detach and reattach after disconnection. This works over a public or private route. Check the Linux [logout policy](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html) because it can stop processes when the last login ends.
+**SSH with a persistent terminal on the VPS.** One candidate is [tmux](https://man.openbsd.org/tmux.1), which supports detaching and reattaching to a running terminal. This works over a public or private route. Check the Linux [logout policy](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html) because it can stop processes when the last login ends.
 
 **Decision on VPS software.** A Mythen helper is optional for each VPS. Basic use remains available without it. Offer guided installation when a user wants a feature that needs it. Explain the feature, resource use, permissions and changes before each action. A refusal, installation error or unsupported host must leave the existing setup usable.
 
@@ -157,6 +157,12 @@ A developer starts a task in Terminal. The agent asks permission to edit a file.
 **[UNTESTED]** Start two sessions of the same CLI in the same project. While one waits for approval, change views, disconnect and answer the request from the original terminal. Verify that a stale control cannot send a second decision. A successful test must also leave the other session untouched.
 
 ## What should survive a disconnect
+
+**Decision.** Default new Terminal and Agent sessions to persistent mode when the server and the selected tool can support it. Allow a temporary session on request. When support is missing or uncertain, explain the risk before starting a temporary session. No software is installed without separate approval.
+
+**Capability check.** For Terminal, verify that the remote process survives detachment and can be identified again. For Agent, verify the actual run and its control channel independently. A surviving shell, transcript or CLI login is insufficient. Check the [tmux session options](https://man.openbsd.org/tmux.1) and the host logout policy before advertising persistence.
+
+**User controls.** Disconnect releases the phone connection. End session requests termination of the identified remote session. Show a pending or unknown result until the host confirms it. A temporary session may end on disconnection. A disconnected session can still use resources or incur charges.
 
 Keep connection state, remote terminal state and agent state separate. For example, after losing connectivity, the phone knows the connection is down. The remote process may still be running or waiting for input. Keep the last observation time visible until the user reconnects.
 
