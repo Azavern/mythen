@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.6 | 2026-12-23 | Draft for review | Product owner |
+| 0.7 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Purpose and data classes
 
@@ -54,6 +54,7 @@ Reference families include [OWASP MASVS](https://mas.owasp.org/MASVS/), [Android
 | SEC-018 | Encrypt selected portable data and omit credentials, trust grants, unselected content and approvals | MASVS Storage | STORE | Use distinct synthetic markers for secrets, categories and grants. Inspect decrypted test records and temporary files for forbidden fields |
 | SEC-019 | Authenticate and validate the entire archive before committing selected changes. Treat restored data as inactive | MASVS Crypto and Code | STORE | Try a truncated archive, wrong passphrase, unsupported version and cancelled restore. Verify unchanged data, zero connections and zero granted actions |
 | SEC-020 | Verify principal, host lifetime, remote instance, access policy and controller before reattachment, input or stop | MASVS Auth | SESSION | Reuse a display name after restart, revoke access or change controllers. Reject stale input, approvals and stop requests |
+| SEC-021 | Bind opt-in Telegram delivery to a verified private recipient and current principal. Protect the bot token and invalidate revoked routes | MASVS Privacy and Auth | NOTIFY | Reject a group, mismatched recipient, expired challenge or disabled route. Inspect logs, URLs in diagnostics and exported profiles for token exposure |
 
 ## 4. Authentication, authorization and sessions
 
@@ -99,6 +100,16 @@ Follow [DEC-011](../decisions/DEC-011-selective-backup.md). Encrypt user content
 Exclude credential fields by design. Free text inside an explicitly selected chat may contain a secret the author pasted. Warn the author and allow exclusion before export. Do not promise perfect secret detection. Keep unprotected content out of staging files, logs, analytics and error details. Review [Android backup rules](https://developer.android.com/identity/data/autobackup) separately from the user-initiated export.
 
 Prevent import from weakening device protection or granting access to the original host. Verify the host independently and require the necessary sign-in again. A user-created backup can outlive the source conversation. Explain that personal cleanup does not delete user-held archives and that lost-device access must be revoked separately.
+
+### 5.3 Notification privacy
+
+Keep Android permission and external delivery consent independent. Before pairing, explain that Telegram can observe delivery metadata, timing and the generic alert. Never include prompt content, task titles, file paths, host addresses, terminal output, action links or credentials in notifications. Telegram is a third-party destination selected by the user.
+
+Use a dedicated user-controlled bot where possible. Check event ownership on the VPS. Bind a short-lived pairing challenge to the initiating profile and require confirmation of the private destination. A bot token authorizes use of the bot and cannot establish the intended human recipient on its own.
+
+Protect the token on the user's VPS with restricted access. The [Bot API](https://core.telegram.org/bots/api) includes the token in request URLs. Redact the full URL before logging, tracing or displaying transport errors. Exclude tokens, pairing challenges and active delivery grants from backups. Require new confirmation after a destination change.
+
+Do not accept instructions from inbound Telegram messages. A pairing response can establish a candidate destination only. On suspected disclosure, disable delivery, revoke the bot token through BotFather and pair again. Do not claim an already delivered message has been erased.
 
 ## 6. Application safety
 
@@ -171,6 +182,7 @@ Review boundaries before coding. Add negative tests with each change. Use static
 | 0.4 | 2026-12-23 | Defined one-time consent and revocation checks for automatic personal cleanup. |
 | 0.5 | 2026-12-23 | Added SEC-018 and SEC-019 for encrypted export and safe restore. |
 | 0.6 | 2026-12-23 | Added SEC-020 for verified reattachment and scoped termination. |
+| 0.7 | 2026-12-23 | Added SEC-021, recipient verification, token protection and delivery revocation. |
 
 ## 13. References
 

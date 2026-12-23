@@ -53,6 +53,9 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-045 | Persistent sessions by default | SESSION | UI-06 | SEC-020 | Continuity · FR-045 | | PLANNED |
 | FR-046 | Temporary selection and fallback | SESSION | UI-06 | SEC-003 | Capability · FR-046 | | PLANNED |
 | FR-047 | Disconnect and end session | SESSION | UI-06 | SEC-020 | Lifecycle · FR-047 | | PLANNED |
+| FR-048 | Optional Telegram setup | SETUP | UI-16 | SEC-021 | Pairing · FR-048 | | PLANNED |
+| FR-049 | Minimal VPS alerts | NOTIFY | UI-11 | SEC-012 | Delivery · FR-049 | | PLANNED |
+| FR-050 | Deactivate Telegram alerts | NOTIFY | UI-16 | SEC-021 | Revocation · FR-050 | | PLANNED |
 | NFR-001 | Routing accuracy | SESSION | UI-06 | SEC-004 | Stress · NFR-001 | | PLANNED |
 | NFR-002 | Interruption safety | SESSION | UI-06 | SEC-008 | Fault · NFR-002 | | PLANNED |
 | NFR-003 | UI response | APP | UI-06 | SEC-004 | Performance · NFR-003 | | PLANNED |

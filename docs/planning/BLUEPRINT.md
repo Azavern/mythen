@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.6 | 2026-12-23 | Draft for review | Product owner |
+| 0.7 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. System boundaries
 
@@ -72,7 +72,7 @@ For the connection baseline see [DEC-001](../decisions/DEC-001-infrastructure.md
 | TERM | Pseudoterminal (PTY), input keys, resizing and bounded scrollback | Turn escape sequences into native actions |
 | AGENT | Versioned integration capabilities, progress, proposed changes and approvals | Convert arbitrary shell text to a trusted action |
 | CHAT | Provider requests, response stream, model choice and cancellation state | Invoke terminal or agent tools |
-| NOTIFY | Local status and opt-in event delivery | Deliver credentials or accept approvals from a message |
+| NOTIFY | Activity, Android notifications and opt-in Telegram delivery from the user's VPS | Send session content or accept approvals from a message |
 
 ### 4.3 Execution and collaboration
 
@@ -244,7 +244,41 @@ For Terminal, evaluate [tmux](https://man.openbsd.org/tmux.1) as a candidate. Ch
 
 ## 9. Observability
 
-Track event type, opaque correlation ID, component, result class, latency and a coarse timestamp locally. Do not capture prompts, keys, IP addresses or terminal output by default. Expose last contact and current uncertainty. A local notification requires an observed event. A user-owned external channel remains optional and undecided.
+Track event type, opaque correlation ID, component, result class, latency and a coarse timestamp locally. Do not capture prompts, keys, IP addresses or terminal output by default. Expose last contact and current uncertainty. A local notification requires an observed event.
+
+### 9.1 Delivery paths
+
+[DEC-013](../decisions/DEC-013-notifications.md) establishes two independent paths. The phone can display a local alert only when it observes a reliable event and permission allows it. Telegram can work while the app is closed if a verified event source and sender on the user's VPS continue running.
+
+```mermaid
+flowchart LR
+  A[Verified tool event on VPS] --> B[Current session state]
+  B -->|Live connection or later refresh| C[Mythen Activity]
+  C -->|Permission granted| D[Android local alert]
+  A --> E{Telegram enabled and recipient valid}
+  E -->|Yes| F[VPS sends a fixed message]
+  F --> G[Private Telegram chat]
+  E -->|No| H[No external dispatch]
+```
+
+Use a supported tool hook or an optional sender in the user-hosted helper. Keep server changes subject to setup consent. If neither path can emit verified events, explain that external alerts are unavailable for this tool. Never infer success from an idle terminal, a lost connection or an agent turn ending.
+
+| Observed event | Example external text | Follow-up in Mythen |
+| --- | --- | --- |
+| Input requested | A session needs your input. Open Mythen. | Unlock and fetch the current request |
+| Confirmed completion | A task finished. Open Mythen for details. | Check the final result in the original session |
+| Confirmed failure | A task needs attention. Open Mythen. | Show the failure only to the authorized user |
+| Unknown or stale status | No external message | Show last observation time and reconnect |
+
+### 9.2 Proposed delivery contract
+
+1. Bind each route to a host, principal, verified private recipient and configuration revision. Keep the bot token on the selected VPS. Allow outbound requests only to the documented Telegram Bot API destination.
+2. Accept a structured tool event from an authorized source. Deduplicate by session, event identity and route revision. Build a fixed localized message from the allowed event type. Never forward the source payload.
+3. Recheck route status, permission, expiry and whether the request still applies before dispatch. Send through the [Telegram Bot API](https://core.telegram.org/bots/api) with paid broadcasts disabled. Do not accept commands or approvals through Telegram.
+4. Separate server acceptance, human confirmation of the test and actual event delivery. Respect rate limits. Bound retries and expire stale events. A timeout after sending has an uncertain result. Avoid blind resends and never promise exactly-once delivery.
+5. On disablement, invalidate unsent work for that revision. If the VPS is offline, show that delivery may continue until the host confirms disablement. Explain the independent option to revoke the bot token. Never stop the active task to stop alerts.
+
+Test with a synthetic event source and a local receiver first. Cover denied Android permission, a closed client, duplicate events, a revoked recipient, a delayed approval, a rate limit and a timeout. Verify receipt separately on a real device before claiming end-to-end delivery.
 
 ## 10. Capacity, backup and recovery
 
@@ -303,6 +337,7 @@ Only documentation is in scope for this draft. Revisit module boundaries after t
 | 0.4 | 2026-12-23 | Added cleanup authority, interruption handling and a revocation test. |
 | 0.5 | 2026-12-23 | Defined portable backup fields and proposed validation, conflict handling and recovery. |
 | 0.6 | 2026-12-23 | Defined capability selection, reattachment and stopping for persistent and temporary sessions. |
+| 0.7 | 2026-12-23 | Separated local activity from VPS delivery and documented notification failures. |
 
 ## 14. References
 

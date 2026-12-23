@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.6 | 2026-12-23 | Draft for review | Product owner |
+| 0.7 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Principles and tone
 
@@ -73,6 +73,8 @@ flowchart TD
   U06 --> U07[UI-07 Agent]
   U06 --> U08[UI-08 Chat]
   U06 --> U11[UI-11 Activity]
+  U11 --> U16[UI-16 Notifications]
+  U12 --> U16
   U06 --> U12[UI-12 Settings and help]
   U12 -->|Replay| P
   U12 --> U15[UI-15 Backup and restore]
@@ -94,11 +96,12 @@ flowchart TD
 | UI-08 | Select a model. Show the processing destination and the history location separately. Keep Chat tool-free | Distinguish interrupted replies from failed saves. Retrying a save must not send the prompt again |
 | UI-09 | Configure CLI, API, custom endpoint or self-hosted model. Verify a reply | Show prerequisite, account, quota, compatibility or capacity errors separately |
 | UI-10 | Lock and resume a verified context | Unlock must never send input, sign in or accept a pending action |
-| UI-11 | Show last confirmed activity, event time and connection state | Stale alerts open live verification without approval buttons |
+| UI-11 | Show verified activity, event time, connection state and notification settings | Remain usable without notification permission. Recheck stale events before showing any session action |
 | UI-12 | Language, appearance, session layout, Chat history location and limits, backup, app lock, help and replay | Replay preserves the return location. Donating never affects access |
 | UI-13 | Create workspace, invite, edit permissions, expire and revoke | Show only server-enforced options and warn about administrator access |
 | UI-14 | Preview a private conversation and choose exactly what to share and with whom | No recipient preselected. Cancel without publishing anything |
 | UI-15 | Create an encrypted backup or restore a selection. Preview counts, exclusions and conflicts | Cancel safely. On failure keep existing data intact and explain the recovery path |
+| UI-16 | Manage Android alerts and optional Telegram setup separately | Show disabled, setup incomplete, test sent, verified, unavailable or deactivation pending. Keep Activity accessible |
 
 ### 6.1 Interactive onboarding
 
@@ -173,6 +176,21 @@ Provide two actions in **Settings → Backup and restore**. The following flow i
 
 In both languages, announce selection counts, validation failures and completion to assistive technology. Keep sensitive entries out of spoken status summaries.
 
+### 6.6 Notifications
+
+Show **Activity** regardless of permission state. Request [Android notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission) where required when the user chooses device alerts. If denied, explain how to change the setting later without repeatedly interrupting work.
+
+Keep **Telegram** off initially. Under **Settings → Notifications**, show the selected VPS and eligible event types. Provide a practice path using sample messages and a live [step-by-step guide](../research/connections.md). Preview the exact generic message and recipient before sending a test. Only a confirmation in Mythen can complete setup.
+
+| State | Suggested text | Action |
+| --- | --- | --- |
+| No server event source | This tool cannot report events while Mythen is closed. | Review supported setup |
+| Waiting for test | Check your private chat. Did the test message arrive? | Confirm receipt or cancel |
+| Recipient changed | Verify the new destination before sending any alerts. | Verify recipient |
+| Host offline during deactivation | The server has not confirmed the change. Alerts may continue. | Reconnect or review token revocation |
+
+Do not show approval actions on an Android notification or Telegram message. On return, unlock Mythen and fetch the current session state. If the request has already been resolved, explain that no further decision is needed.
+
 ## 7. Accessibility
 
 Target WCAG 2.2 AA where applicable and Android accessibility guidance. Validate the complete experience on the reference phone.
@@ -209,6 +227,7 @@ Use original or appropriately licensed assets and record provenance. Pair a host
 | 0.4 | 2026-12-23 | Separated a one-time cleanup confirmation from the automatic setting. |
 | 0.5 | 2026-12-23 | Added UI-15, category selection, conflict preview and post-restore sign-in. |
 | 0.6 | 2026-12-23 | Added the session lifetime selector, disconnect and stop copy, and recovery states. |
+| 0.7 | 2026-12-23 | Added UI-16 for independent notification controls and guided Telegram verification. |
 
 ## 11. References
 

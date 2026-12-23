@@ -176,7 +176,7 @@ Keep connection state, remote terminal state and agent state separate. For examp
 
 [iOS background execution](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time) is time-limited. [Android Doze](https://developer.android.com/training/monitoring-device-state/doze-standby) can suspend network access. The phone should be able to disappear at any point without becoming the only place that knows a remote job exists.
 
-**Proposed baseline.** Show activity and pending input while Mythen is connected. Refresh when the user returns. If the agent does not report a reliable event, show the last observation time and mark current status unknown. Silence in a terminal does not establish success.
+**Application notifications.** Show activity and pending input while Mythen is connected. Refresh when the user returns. If the agent does not report a reliable event, show the last observation time and mark current status unknown. Silence in a terminal does not establish success.
 
 **Optional alerts outside Mythen.** A supported event from an agent on the user’s VPS can trigger a message to a destination they control. [Codex App Server](https://developers.openai.com/codex/app-server/) and [Claude Code hooks](https://code.claude.com/docs/en/hooks) expose different events. Verify that they still arrive when the phone disconnects. A turn ending alone does not establish that a task succeeded.
 
@@ -186,9 +186,25 @@ Keep connection state, remote terminal state and agent state separate. For examp
 
 Use synthetic events and a local test receiver on existing hardware. No paid messaging service, rented test server or billable model call should be necessary. Public distribution and the user’s production VPS are separate expenses.
 
-**Recommended external option.** Ordinary messaging through the [Telegram Bot Platform](https://core.telegram.org/bots) is free. Observe the [free messaging limits](https://core.telegram.org/bots/faq), combine repetitive alerts and leave paid broadcasts disabled. Each user supplies their own bot and initiates a private conversation. Their VPS sends a short message directly to that chat. Receipt depends on Telegram and the phone’s settings.
+**Selected optional channel.** Ordinary messaging through the [Telegram Bot Platform](https://core.telegram.org/bots) is free. Observe the [free messaging limits](https://core.telegram.org/bots/faq), combine repetitive alerts and leave paid broadcasts disabled. Each user supplies their own bot and initiates a private conversation. Their VPS sends a short message directly to that chat. Receipt depends on Telegram and the phone’s settings.
 
-**Alternative.** [Discord webhooks](https://docs.discord.com/developers/resources/webhook) support posting directly to a channel controlled by the user. Treat the webhook URL as a secret, honor [rate limits](https://docs.discord.com/developers/topics/rate-limits) and confirm pricing terms before promising a free integration. External accounts are optional.
+**Unselected alternative.** [Discord webhooks](https://docs.discord.com/developers/resources/webhook) support posting directly to a channel controlled by the user. Treat the webhook URL as a secret, honor [rate limits](https://docs.discord.com/developers/topics/rate-limits) and confirm pricing terms before promising a free integration. External accounts are optional.
+
+### Interactive Telegram setup
+
+**Prerequisites.** Keep Activity available without Telegram. Show the selected host, supported events and whether a trusted event source and sender can run after the phone disconnects. Offer guided setup only for supported routes. A terminal transcript alone is insufficient.
+
+1. **Choose alerts.** Start with Telegram off. Explain the external recipient, example message and data visible to Telegram. Allow the user to leave at any step. Request separate consent for each real VPS change.
+
+2. **Create a bot.** Follow [Telegram’s bot tutorial](https://core.telegram.org/bots/tutorial). The user opens BotFather, runs `/newbot` and keeps the token private. Recommend a dedicated bot. Guide secure entry on the selected VPS without putting the token in shell history, logs, chat or a backup.
+
+3. **Verify the recipient.** The user starts a private chat with their bot. The proposed pairing flow uses a short-lived, single-use challenge tied to this host and user. Reject groups, expired challenges and an unexpected sender. Show the matched private destination for confirmation. Never choose the most recent chat automatically.
+
+4. **Respect existing bot settings.** For a dedicated bot, check for an existing webhook or another consumer before polling. Do not replace an existing integration. The [Bot API](https://core.telegram.org/bots/api) documents the separate update methods. If the bot is in use, offer a dedicated one or cancel.
+
+5. **Send one test.** Preview a generic message and ask for approval. Use the bot on the VPS to send the test. Keep the route inactive until the user confirms receipt in Mythen. API acceptance alone cannot prove the intended user saw it.
+
+6. **Enable or disconnect.** Choose verified events such as input requested, completed or failed. Recheck permissions before sending. Disabling the route stops pending delivery without stopping work. Offer separate steps to remove the stored token and revoke it through BotFather. Messages already delivered remain outside Mythen.
 
 ### Proposed alert behavior
 

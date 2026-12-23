@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.6 | 2026-12-23 | Draft for review | Product owner |
+| 0.7 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Executive summary
 
@@ -46,7 +46,8 @@ A developer starts tests on host A, consults Chat on host B, then loses mobile c
 - **Personal retention.** [DEC-009](../decisions/DEC-009-personal-retention.md) covers independent time and storage limits for saved personal chats. Neither limit changes the scope of a share or the provider's retention policy.
 - **Later scope.** Shared Android workspaces, Windows with remote and local targets and on-device Android inference follow [DEC-002](../decisions/DEC-002-rollout.md) and [DEC-005](../decisions/DEC-005-workspaces.md). iOS remains under review.
 - **Excluded.** Mythen supplies no infrastructure, model, bundled agent, shared consumer login, hosted relay or billing service. It cannot guarantee a third-party service, preserve a terminated process or purchase resources for the user.
-- **Candidate enhancements.** User-owned external notifications, other model runtimes and optional local history caches need separate review. The test workload is a minimum for evaluation, never a product cap.
+- **Notifications.** [DEC-013](../decisions/DEC-013-notifications.md) covers app notifications and optional guided Telegram. No external messaging account is needed for the personal workflow. Other external notification adapters are outside this baseline.
+- **Candidate enhancements.** Other model runtimes and optional local history caches need separate review. The test workload is a minimum for evaluation, never a product cap.
 
 ## 6. Functional requirements
 
@@ -78,7 +79,7 @@ MoSCoW priorities apply to the personal Android release. “Won’t in personal 
 | FR-022 | Must | Guide capacity checks, installation, model selection, download and verification on the VPS. | Given a VPS with insufficient disk space, when a model is chosen, then the download is blocked and the guide offers a smaller fit or another route. |
 | FR-023 | Must | Enable a configurable application lock by default. | Given a session waiting for approval, when the phone locks and is unlocked, then Mythen requires its configured unlock and the request remains unapproved. |
 | FR-024 | Must | Support Indonesian and English across the interface and guidance. | Given an active shell with a draft, when the language changes, then labels and warnings change while commands, paths and output remain byte-identical. |
-| FR-025 | Must | Show task state and optional notifications without paid developer infrastructure. | Given an unavailable background channel, when the app resumes, then the last check time appears until the actual state is retrieved. |
+| FR-025 | Must | Show verified activity in Mythen and provide Android notifications when permitted without a paid messaging dependency. | Given denied Android notification permission and no Telegram account, when the app resumes, then Activity remains available, shows the last observation time and refreshes the status from the original source. |
 | FR-026 | Must | Identify the execution host, model destination and possible external charges before a live test. | Given a hosted route, when the user cancels the test, then no paid request is made. |
 | FR-027 | Must | Keep all Mythen features accessible without a donation. | Given a user who has never donated, when they configure an available feature, then no payment check or feature lock occurs. |
 | FR-028 | Won’t in personal release | Let owners invite distinct members to a workspace on their own VPS. | Given an invitation already redeemed by one identity, when another identity tries to join with it, then no second membership is granted. |
@@ -101,6 +102,9 @@ MoSCoW priorities apply to the personal Android release. “Won’t in personal 
 | FR-045 | Must | Default new Terminal and Agent sessions to persistent mode when supported by the selected host and tool. | Given a supported route and a running test task, when Android closes Mythen and the user reconnects, then the surviving original task is reachable with the same identity and exactly one execution. |
 | FR-046 | Must | Allow temporary sessions and disclose when persistence is unavailable before starting work. | Given a capable host with a temporary selection or a route without verified persistence, when the user opens a session, then the launch screen shows the risk of disconnection and no installation or silent mode change occurs. |
 | FR-047 | Must | Distinguish disconnecting the phone from ending the remote session. | Given a live persistent session, when the user disconnects, then no termination request is sent. When the user explicitly ends it, Mythen reports termination only after confirmation from the correct host. |
+| FR-048 | Must | Offer an optional interactive guide that connects a user-owned Telegram bot to a verified private destination. | Given a new profile, when the user skips setup or cancels before confirming the test, then routine Telegram delivery stays off and the application remains usable. |
+| FR-049 | Must | Send minimal Telegram alerts directly from the selected VPS for supported events when explicitly enabled. | Given a verified destination and a supported agent awaiting input, when Mythen is closed and the VPS receives the event, then the configured private chat receives a generic alert with no sensitive content or approval action. |
+| FR-050 | Must | Let users disable Telegram delivery without interrupting sessions or app notifications. | Given pending and future alerts, when the user disables delivery and the VPS confirms the change, then no further dispatch starts, existing work continues and Activity remains available. |
 
 ## 7. Non-functional requirements
 
@@ -196,6 +200,7 @@ See the [discovery register](../_meta/DISCOVERY.md) for continuity, recovery, ta
 | 0.4 | 2026-12-23 | Added per-batch confirmation and opt-in automatic cleanup under [DEC-010](../decisions/DEC-010-cleanup-consent.md). |
 | 0.5 | 2026-12-23 | Added selective encrypted backup and restore under [DEC-011](../decisions/DEC-011-selective-backup.md). Distinguished local restore from VPS reconnection. |
 | 0.6 | 2026-12-23 | Added [DEC-012](../decisions/DEC-012-session-persistence.md), temporary fallback and explicit disconnect and stop behavior. |
+| 0.7 | 2026-12-23 | Added independent app notifications, guided Telegram setup, delivery and deactivation. |
 
 ## 14. References
 

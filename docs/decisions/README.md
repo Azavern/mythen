@@ -18,6 +18,7 @@ Capture one settled choice per file. Acceptance covers only the choice in sectio
 | [DEC-010](DEC-010-cleanup-consent.md) | Confirm personal cleanup by default | Accepted | 2026-12-23 |
 | [DEC-011](DEC-011-selective-backup.md) | Let users choose what to back up and restore | Accepted | 2026-12-23 |
 | [DEC-012](DEC-012-session-persistence.md) | Prefer persistent Terminal and Agent sessions | Accepted | 2026-12-23 |
+| [DEC-013](DEC-013-notifications.md) | Use app notifications and optional Telegram | Accepted | 2026-12-23 |
 
 ## 2. Template
 
