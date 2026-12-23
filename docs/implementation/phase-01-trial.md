@@ -2,13 +2,13 @@
 
 | Period | Status | Commit range or PR | Planning versions |
 | --- | --- | --- | --- |
-| 2026-12-23 to 2026-12-24 | Partial | `9909b58` (+ working tree) | Plan 0.2, Blueprint 0.9, Guidelines 0.3, Roadmap 0.2, PRD/Security/Design 0.8 |
+| 2026-12-23 to 2026-12-24 | Done | `9909b58` to `c3599a9` (+ `DEC-015`) | Plan 0.2, Blueprint 0.9, Guidelines 0.3, Roadmap 0.2, PRD/Security/Design 0.8 |
 
 ## 1. Goal and scope
 
 Compare native Android Kotlin (reference baseline) and Tauri 2 (second candidate) using identical offline fixtures and isolated SSH loopback checks under [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md). Flutter and Dart are permanently excluded; local `trials/flutter/` artifacts stay untouched and ignored by Git.
 
-This phase is feasibility only. All 60 requirement rows in the [matrix](../traceability.md) remain `PLANNED`, and no production stack is selected yet.
+This phase is feasibility only. Phase 01 concluded with the product owner selecting Native Android Kotlin in [DEC-015](../decisions/DEC-015-mobile-stack.md); all 60 requirement rows in the [matrix](../traceability.md) remain `PLANNED` pending Phase 02 onward.
 
 - **In scope:** Shared `routing-1` fixture and oracle, Node SSH loopback harness, Kotlin offline trial and USB loopback lab APK, Tauri browser preview and standalone Rust receiver unit tests, and negative/refusal checks covering `SEC-002`, `SEC-003`, `SEC-004`, `SEC-005`, `SEC-008`, and `SEC-020`.
 - **Excluded:** Flutter and Dart trials, physical-phone release claims, live VPS/provider credentials, paid services, and production stack selection.
@@ -98,6 +98,6 @@ Note: PowerShell `ExecutionPolicy Bypass` is needed on workstations where local 
 
 ## 10. Next steps
 
-1. Obtain owner confirmation before creating scoped Git commit(s) for verified Phase 01 work (keeping `/bridge/` and `/trials/flutter/` ignored).
-2. Complete remaining physical-phone checks over USB ADB (no emulator per owner directive): TalkBack, 200% text scaling, tap-to-frame p95 latency, battery, 30-min endurance, process death, and real SSH uncertain-send recovery.
-3. Decide whether to install/configure the Tauri 2 Android toolchain for side-by-side physical-phone testing or narrow Phase 01 to native Kotlin; record the final stack choice in a new `DEC-NNN` record before starting Phase 02.
+1. Phase 01 is closed by [DEC-015](../decisions/DEC-015-mobile-stack.md) (Native Android Kotlin selected). Keep `/bridge/` and `/trials/flutter/` ignored in Git and disposable `trials/` code separate from production modules.
+2. Start [Phase 02](../planning/phases/02-foundation.md): scaffold `apps/android/` with clean Gradle/Kotlin build commands, establish APP/STORE/SETUP boundaries, UI-10 lock, UI-01/UI-12 bilingual practice/skip/replay, and UI-04 consent preview.
+3. Carry forward remaining physical-phone NFR checks (over USB ADB, no emulator: TalkBack, 200% text scaling, tap-to-frame p95 latency, battery, 30-min endurance, process death) into Phase 02 through Phase 11, and apply [LRN-001](../learnings/LRN-001-jsch-android-ed25519-bcprov.md) and [LRN-002](../learnings/LRN-002-ssh-key-import-ux.md) in Phase 03.

@@ -20,6 +20,7 @@ Capture one settled choice per file. Acceptance covers only the choice in sectio
 | [DEC-012](DEC-012-session-persistence.md) | Prefer persistent Terminal and Agent sessions | Accepted | 2026-12-23 |
 | [DEC-013](DEC-013-notifications.md) | Use app notifications and optional Telegram | Accepted | 2026-12-23 |
 | [DEC-014](DEC-014-exclude-flutter.md) | Exclude Flutter and Dart from Mythen | Accepted | 2026-12-24 |
+| [DEC-015](DEC-015-mobile-stack.md) | Select Native Android Kotlin for the mobile client | Accepted | 2026-12-24 |
 
 ## 2. Template
 

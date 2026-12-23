@@ -1,12 +1,12 @@
 # Mythen working state
 
-Updated 2026-12-24 · Phase 01 implementation in progress · Android feasibility
+Updated 2026-12-24 · Phase 01 complete (DEC-015: Native Android Kotlin) · Ready for Phase 02
 
 ## 1. Resume here
 
 The owner requested implementation against the [15-phase plan](../planning/ROADMAP.md) at `857666d` and coordinated work on each candidate. Start with [Phase 01](../planning/phases/01-trial.md) and the [phase index](../implementation/README.md). The shared fixture in `tests/fixtures/` is the contract. Candidate code stays in separate directories under `trials/`. Keep synthetic results, SSH integration, emulator observations and physical phone evidence separate.
 
-Use Kotlin as the reference and Tauri as the only comparison under [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md). Keep the excluded experiment local and untouched. The owner prioritizes useful working features and tests of safety, authority and data integrity. Avoid assertions about incidental labels and formatting. No production stack has been selected.
+Native Android Kotlin is selected for Phase 02 onward under [DEC-015](../decisions/DEC-015-mobile-stack.md). Flutter and Dart remain permanently excluded under [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md), with `trials/flutter/` kept local and ignored. Test Android builds on the physical phone over USB (`adb -d`, no emulator). The owner prioritizes useful working features and tests of safety, authority and data integrity. Avoid assertions about incidental labels and formatting.
 
 **Current revisions.** Apply plan 0.2, blueprint 0.9, guidelines 0.3, roadmap 0.2 and the revised Phase 01 plan with PRD, security and design 0.8. The historical approvals below describe the original review.
 
@@ -19,6 +19,7 @@ On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d`, [the Ga
 - [DEC-008](../decisions/DEC-008-chat-history.md) · [DEC-009](../decisions/DEC-009-personal-retention.md) · [DEC-010](../decisions/DEC-010-cleanup-consent.md)
 - [DEC-011](../decisions/DEC-011-selective-backup.md) · [DEC-012](../decisions/DEC-012-session-persistence.md) · [DEC-013](../decisions/DEC-013-notifications.md)
 - [DEC-014](../decisions/DEC-014-exclude-flutter.md) · Kotlin reference and Tauri comparison only
+- [DEC-015](../decisions/DEC-015-mobile-stack.md) · Select Native Android Kotlin for Phase 02 onward
 
 ## 3. Active assumptions and questions
 
@@ -29,7 +30,7 @@ On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d`, [the Ga
 - [ASSUMPTION] Use a user-held encrypted file, a separate passphrase and a conflict preview for personal backups. Recheck these proposals during design review.
 - [NEEDS VERIFICATION] Test the terminal multiplexer and each agent control channel independently before offering persistent mode on a specific host.
 - [NEEDS VERIFICATION] Test Android permission denial, optional Telegram pairing, delivery with the app closed and deactivation using a user-authorized destination.
-- [UNDECIDED] Select the mobile stack, OS versions and shared enforcement after evaluation. Confirm release markets, log retention, a monitored private reporting channel, responders and response targets before promising support.
+- [UNDECIDED] Select supported OS versions, production SSH library (`SSHJ` vs `JSch` + `bcprov`), Windows desktop stack and shared enforcement (mobile stack resolved in [DEC-015](../decisions/DEC-015-mobile-stack.md)). Confirm release markets, log retention, a monitored private reporting channel, responders and response targets before promising support.
 - Publication expenses are deferred. No additional development spending is authorized.
 
 ## 4. Evidence and next action
@@ -65,4 +66,4 @@ See [phase-01-trial.md](../implementation/phase-01-trial.md) for full reproducti
 - [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Owner directed physical-phone USB ADB testing only (no emulator). Offline Kotlin APK: cold launch `977 ms`, `TOTAL PSS: 91322 KB`, `PASS · routing-1`, `PASS · Android Keystore`, `EN`/`ID` toggle preserved `B1` and `draft-b1`, `Simulate A2 alert` and `Review paste` -> `Cancel` kept `B1` selected, zero `logcat` errors. USB loopback SSH lab (`adb -d reverse`): cold launch `667 ms`, `TOTAL PSS: 87522 KB`, `A1` (`alpha`, `/lab/project-a`) and `B1` (`bravo`, `/lab/project-b`) connected with pinned keys and isolated transcripts, zero `logcat` errors, reverse forwards and fixture torn down.
 - [VERIFIED: real-VPS owner check on physical Android 12 USB phone, 2026-12-24] Temporary `trials/kotlin/vps/` (`local.mythen.trial.vps`) succeeded on a real VPS using a temporary Ed25519 key after bundling local `bcprov-jdk18on-1.84.jar` for JSch `0.2.16` (recorded in [LRN-001](../learnings/LRN-001-jsch-android-ed25519-bcprov.md)). Local temporary key files were deleted after confirmation; zero host/credential details recorded.
 - `.gitignore` now ignores both `/trials/flutter/` and `/bridge/`.
-- [UNTESTED] Remaining physical-phone NFR checks (TalkBack, 200% text scaling, p95 latency, battery, endurance, process death), Tauri 2 Android APK/WebView recreation, and live VPS/provider routes remain open. All 60 matrix rows remain PLANNED with no production stack selected.
+- [UNTESTED] Remaining physical-phone NFR checks (TalkBack, 200% text scaling, p95 latency, battery, endurance, process death), passphrase/password/mismatch checks on a real VPS, and live provider routes carry forward into Phase 02 through Phase 11. All 60 matrix rows remain PLANNED pending Phase 02 implementation.
