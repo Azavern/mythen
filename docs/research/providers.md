@@ -56,7 +56,7 @@ The user selects a configured model and sends a message in Mythen. Use the selec
 
 **Proposed safeguard.** Show the destination before saving a custom address or sending a test. Use credentials assigned to that destination only. Do not reuse a CLI login or forward an existing key after a destination change. If the test fails, leave the current profile intact.
 
-**Proposed separation.** Opening Chat from an agent workspace starts with no project files, terminal output or agent history attached. If a user shares a selection, preview the exact text and recipient before sending. Keep credential references tied to the chosen provider and endpoint. Conversation retention and transfer between modes remain open.
+**Proposed separation.** Opening Chat from an agent workspace starts with no project files, terminal output or agent history attached. If a user shares a selection, preview the exact text and recipient before sending. Keep credential references tied to the chosen provider and endpoint. The personal Chat retention controls apply to saved Mythen history. Separate provider and CLI records remain outside those controls. Transfer between modes remains open.
 
 #### Proposed guided setup for Chat
 

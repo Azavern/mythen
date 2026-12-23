@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.2 | 2026-12-23 | Draft for review | Product owner |
+| 0.3 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Purpose and data classes
 
@@ -50,6 +50,7 @@ Reference families include [OWASP MASVS](https://mas.owasp.org/MASVS/), [Android
 | SEC-014 | Use revocable, short-lived, one-use invitations bound to intended workspace and recipient | MASVS Auth | INVITE | Race two redemptions and reject the second |
 | SEC-015 | Separate member contexts, storage and explicitly granted shares | MASVS Storage | POLICY | Request a different author's thread, draft and attachment. Deny all three |
 | SEC-016 | Restrict Mythen history to the chosen store. Prevent persistent copies of temporary chats | MASVS Storage | STORE | Search both stores, backups, recent items, previews and diagnostic exports for a temporary marker after closing Chat |
+| SEC-017 | Bind retention to the authorized owner, personal workspace, store and current rule. Reject stale or unauthorized removal | MASVS Storage | STORE | Change the active profile, disable the rule or append a message after preview. Verify no stale deletion crosses an identity or store boundary |
 
 ## 4. Authentication, authorization and sessions
 
@@ -73,6 +74,12 @@ Reference families include [OWASP MASVS](https://mas.owasp.org/MASVS/), [Android
 | Shared copy | Preview recipients and exact content, excluding future messages and controls by default | [UNDECIDED] Define expiry, removal, export and treatment of previously downloaded copies |
 
 Use authenticated SSH for remote transport and verified HTTPS for external providers. A local-only runtime on a selected host needs a separate explicit connection type. Use maintained platform protection mechanisms. Verify each algorithm and hardware-backed key path on the target phone. No silent fallback to plaintext storage.
+
+### 5.1 Personal cleanup boundaries
+
+Only saved personal Chat records are eligible under [DEC-009](../decisions/DEC-009-personal-retention.md). Limit cleanup to verified, owned records. A transcript must never supply a deletion path. Never delete unrelated project files, backups, provider records, shared copies or another user's data to free space. Explain that removing a Mythen record cannot prove erasure elsewhere.
+
+[UNDECIDED] Decide whether each removal needs confirmation or may follow an explicit standing authorization. Until that policy is approved, the design supports a non-destructive preview only. Fail closed if the record changed, authorization expired or the target is unavailable. Report partial outcomes without recording message content.
 
 ## 6. Application safety
 
@@ -141,6 +148,7 @@ Review boundaries before coding. Add negative tests with each change. Use static
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Mapped proposed controls to threats, operations and negative tests. |
 | 0.2 | 2026-12-23 | Added SEC-016 and checks for unintended persistence in each history mode. |
+| 0.3 | 2026-12-23 | Added SEC-017 for personal retention and stale cleanup requests. |
 
 ## 13. References
 

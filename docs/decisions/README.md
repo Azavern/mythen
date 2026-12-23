@@ -14,6 +14,7 @@ Capture one settled choice per file. Acceptance covers only the choice in sectio
 | [DEC-006](DEC-006-governance.md) | Keep governance open and source under MPL 2.0 | Accepted | 2026-12-23 |
 | [DEC-007](DEC-007-access.md) | Keep Mythen free with voluntary donations | Accepted | 2026-12-23 |
 | [DEC-008](DEC-008-chat-history.md) | Choose where Mythen saves Chat history | Accepted | 2026-12-23 |
+| [DEC-009](DEC-009-personal-retention.md) | Combine time and storage limits for personal Chat | Accepted | 2026-12-23 |
 
 ## 2. Template
 

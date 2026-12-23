@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.2 | 2026-12-23 | Draft for review | Product owner |
+| 0.3 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Executive summary
 
@@ -43,6 +43,7 @@ A developer starts tests on host A, consults Chat on host B, then loses mobile c
 
 - **Personal Android.** Terminal is the default for personal use. Agent uses verified interfaces. Chat has no tools. Guided paths cover the first connection through the first answer. See [DEC-003](../decisions/DEC-003-setup.md) and [DEC-004](../decisions/DEC-004-sessions.md).
 - **Chat history.** [DEC-008](../decisions/DEC-008-chat-history.md) defines the three storage choices. Device-only storage still sends the request through the selected VPS. Temporary mode does not erase independent provider, CLI or system records.
+- **Personal retention.** [DEC-009](../decisions/DEC-009-personal-retention.md) covers independent time and storage limits for saved personal chats. Neither limit changes the scope of a share or the provider's retention policy.
 - **Later scope.** Shared Android workspaces, Windows with remote and local targets and on-device Android inference follow [DEC-002](../decisions/DEC-002-rollout.md) and [DEC-005](../decisions/DEC-005-workspaces.md). iOS remains under review.
 - **Excluded.** Mythen supplies no infrastructure, model, bundled agent, shared consumer login, hosted relay or billing service. It cannot guarantee a third-party service, preserve a terminated process or purchase resources for the user.
 - **Candidate enhancements.** User-owned external notifications, other model runtimes and optional local history caches need separate review. The test workload is a minimum for evaluation, never a product cap.
@@ -90,6 +91,8 @@ MoSCoW priorities apply to the personal Android release. “Won’t in personal 
 | FR-035 | Must | Default new Chat history to the selected VPS and offer device-only or temporary storage. | Given a fresh VPS profile, when the user starts Chat, then the VPS is selected and both alternatives are available before the first message. |
 | FR-036 | Must | Save Mythen conversation content only in the chosen location. | Given one unique message per mode, when the user ends the chats and restarts Mythen, then only the VPS message appears in the remote store, only the device message appears in the local store and neither store contains the temporary message. |
 | FR-037 | Must | Restrict history retrieval on a replacement device to retained VPS conversations available to the verified identity. | Given three chats in different modes, when the same authorized user connects from a fresh phone, then only the retained VPS chat is recoverable and no model request is repeated. |
+| FR-038 | Must | Let users configure time and storage limits independently for saved personal Chat history. | Given a device or VPS history store, when the user saves and reopens each combination of the two switches, then all four configurations persist and changing one limit leaves the other unchanged. |
+| FR-039 | Must | Evaluate only enabled limits against the applicable personal history. | Given a small old chat and a large recent chat, when each limit is tested alone, together and disabled, then time and size are evaluated independently, no conversation is counted twice and both disabled produce no cleanup candidates. |
 
 ## 7. Non-functional requirements
 
@@ -171,7 +174,7 @@ flowchart TD
 
 ## 12. Open questions
 
-See the [discovery register](../_meta/DISCOVERY.md) for history retention, recovery, target markets, platform support and release decisions. Ownership of an app workspace does not by itself establish permission to distribute a provider account.
+See the [discovery register](../_meta/DISCOVERY.md) for cleanup authorization, recovery, target markets, platform support and release decisions. Ownership of an app workspace does not by itself establish permission to distribute a provider account.
 
 ## 13. Change History
 
@@ -179,6 +182,7 @@ See the [discovery register](../_meta/DISCOVERY.md) for history retention, recov
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Captured the interview, milestones, glossary and proposed acceptance cases. |
 | 0.2 | 2026-12-23 | Added storage choices and replacement-device scenarios for Mythen Chat. |
+| 0.3 | 2026-12-23 | Added independent time and storage limits and acceptance tests for all four configurations. |
 
 ## 14. References
 

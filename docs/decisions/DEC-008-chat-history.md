@@ -25,6 +25,6 @@ Apply the conversation access rules in [DEC-005](DEC-005-workspaces.md) in every
 
 [ASSUMPTION] Capture the location when a conversation starts. Apply preference changes to future conversations and leave existing records untouched. Show a failed save and offer an explicit recovery action without resending the model request. Do not upload local history when a VPS becomes available.
 
-[UNDECIDED] Retention duration, optional export, explicit migration, backup scope and the initial preference for later device-only execution remain open.
+See [DEC-009](DEC-009-personal-retention.md) for personal history limits. [UNDECIDED] Optional export, explicit migration, backup scope and the initial preference for later device-only execution remain open.
 
 [Decision index](README.md) · [Product requirements](../planning/PRD.md) · [Storage design](../planning/BLUEPRINT.md)

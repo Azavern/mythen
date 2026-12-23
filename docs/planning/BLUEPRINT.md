@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.2 | 2026-12-23 | Draft for review | Product owner |
+| 0.3 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. System boundaries
 
@@ -123,6 +123,28 @@ The Chat adapter routes a request to the selected model. STORE decides where Myt
 
 Test with three synthetic markers, then relaunch, reconnect from another profile and inspect authorized and unauthorized stores. Repeat with a full disk, a missing file subsystem, a revoked member and a connection lost after the provider replied. Inspect the number of model requests independently of the number of save attempts.
 
+### 5.2 Personal history limits
+
+[DEC-009](../decisions/DEC-009-personal-retention.md) defines the supported combinations. The algorithm below is a proposal for review. Selecting candidates does not authorize deletion.
+
+1. Scope the rule to the authenticated author, personal workspace and selected store. Read two optional positive values, age in days and size in bytes. An absent value disables that check. Reject invalid input rather than interpreting zero as a command to erase all records.
+2. Measure the saved Mythen chat content and its owned attachments once. Exclude unrelated files. Use the last saved message time in UTC for age. Reading a chat does not refresh that time. If timestamps, ownership or size are unreliable, stop and show the uncertainty.
+3. If time is enabled, select inactive conversations at least that old. Deduct their recoverable bytes once from the projected total. For a size limit, add the least recently updated eligible conversations until the projected total is at or below the limit. Break ties by stable conversation ID. Keep active conversations and unsent work out of the candidate set.
+4. Report projected remaining usage, selected IDs and any unresolved excess. Recheck identity, store, rule revision, current activity and conversation versions immediately before any authorized cleanup. Recalculate if the preview is stale. Reconcile the actual result after interruption.
+5. When a user-managed VPS is unreachable, mark the estimate stale. Without a running service, check at the next authorized connection. Do not promise a deletion deadline while disconnected. A full disk can still block a save with both limits disabled.
+
+**Worked fixture.** Four closed chats contain 25 MB, 15 MB, 30 MB and 50 MB. Their last messages are 45, 20, 10 and 2 days old respectively. Assume unique content, decimal MB and no concurrent edits. The exercise predicts candidates without modifying any record.
+
+| Age | Size | Proposed candidates | Remaining |
+| --- | --- | --- | --- |
+| Off | Off | None | 120 MB |
+| 30 days | Off | 45-day chat | 95 MB |
+| Off | 100 MB | 45-day chat | 95 MB |
+| 30 days | 100 MB | 45-day chat once | 95 MB |
+| 30 days | 80 MB | 45-day and 20-day chats | 80 MB |
+
+Repeat with total size exactly equal to the cap, a new message after preview, one active chat larger than the cap, a second host with identical thread names and temporary mode. Verify that no rule crosses author or store boundaries.
+
 ## 6. Integration contracts
 
 The following logical messages illustrate a structured integration. They are synthetic and define no public HTTP endpoint. The server derives identity from the authenticated connection. Never place a secret in the envelope.
@@ -214,6 +236,7 @@ Only documentation is in scope for this draft. Revisit module boundaries after t
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Defined candidate boundaries, state, contracts and recovery cases. |
 | 0.2 | 2026-12-23 | Distinguished history persistence, model execution and recovery for each Chat mode. |
+| 0.3 | 2026-12-23 | Proposed retention evaluation, stale-preview checks and a worked size calculation. |
 
 ## 14. References
 

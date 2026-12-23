@@ -43,6 +43,8 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-035 | History selection | APP | UI-12 | SEC-016 | Preference · FR-035 | | PLANNED |
 | FR-036 | History storage boundaries | STORE | UI-08 | SEC-016 | Persistence · FR-036 | | PLANNED |
 | FR-037 | Replacement phone history | STORE | UI-08 | SEC-015 | Recovery · FR-037 | | PLANNED |
+| FR-038 | Independent retention settings | APP | UI-12 | SEC-017 | Preference · FR-038 | | PLANNED |
+| FR-039 | Personal retention evaluation | STORE | UI-12 | SEC-017 | Boundary · FR-039 | | PLANNED |
 | NFR-001 | Routing accuracy | SESSION | UI-06 | SEC-004 | Stress · NFR-001 | | PLANNED |
 | NFR-002 | Interruption safety | SESSION | UI-06 | SEC-008 | Fault · NFR-002 | | PLANNED |
 | NFR-003 | UI response | APP | UI-06 | SEC-004 | Performance · NFR-003 | | PLANNED |

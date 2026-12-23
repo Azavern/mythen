@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.2 | 2026-12-23 | Draft for review | Product owner |
+| 0.3 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Principles and tone
 
@@ -93,7 +93,7 @@ flowchart TD
 | UI-09 | Configure CLI, API, custom endpoint or self-hosted model. Verify a reply | Show prerequisite, account, quota, compatibility or capacity errors separately |
 | UI-10 | Lock and resume a verified context | Unlock must never send input, sign in or accept a pending action |
 | UI-11 | Show last confirmed activity, event time and connection state | Stale alerts open live verification without approval buttons |
-| UI-12 | Language, appearance, session layout, Chat history preference, app lock, help and replay | Replay preserves the return location. Donating never affects access |
+| UI-12 | Language, appearance, session layout, Chat history location and limits, app lock, help and replay | Replay preserves the return location. Donating never affects access |
 | UI-13 | Create workspace, invite, edit permissions, expire and revoke | Show only server-enforced options and warn about administrator access |
 | UI-14 | Preview a private conversation and choose exactly what to share and with whom | No recipient preselected. Cancel without publishing anything |
 
@@ -120,6 +120,19 @@ Before the first send, display a selector in Chat and explain each option. Show 
 | Temporary | Mythen discards this chat and its draft when you end it or the app process stops. The provider and server may keep separate records. |
 
 [ASSUMPTION] Offer the preference under Settings → Chat history and a choice for each new thread. When the preference changes, explain that existing conversations remain where they were saved. Show “Reply received. History could not be saved.” separately from “No reply received.” Offer a save retry only if it cannot repeat the model request.
+
+### 6.4 Personal history limits
+
+Offer separate controls for **Time limit** and **Storage limit** under Chat history. Each switch has its own value, unit and enabled state. Let the user turn both off. Identify the current store by device or VPS name. Explain that temporary mode has no saved history to manage.
+
+[ASSUMPTION] Start with both limits off. Display the last measured usage, time of measurement and a preview of affected conversations before authorizing any removal. Keep saving a preference separate from deleting content. Provide an accessible summary in text alongside any usage bar.
+
+| Situation | Proposed guidance |
+| --- | --- |
+| Both limits off | No history limit is active. Available space still depends on this device or server. |
+| Overlap | One conversation is over 30 days old. Removing it would reduce usage from 120 MB to 95 MB, below your 100 MB limit. |
+| Selected VPS unavailable | This estimate is out of date. Reconnect to check the affected conversations. |
+| Active chat exceeds the limit | An active conversation still takes more space than the limit. Review it after the session ends. |
 
 ## 7. Accessibility
 
@@ -153,6 +166,7 @@ Use original or appropriately licensed assets and record provenance. Pair a host
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Proposed screen inventory, responsive terminal behavior, replay and accessibility checks. |
 | 0.2 | 2026-12-23 | Added history choices, privacy guidance and a distinct save error in Chat. |
+| 0.3 | 2026-12-23 | Added independent limit controls and proposed usage previews. |
 
 ## 11. References
 
