@@ -37,7 +37,7 @@ Compare observed input latency, dropped bytes, memory growth, battery use, recon
 
 ## Switching between sessions on Android
 
-**Decision.** Offer all three layouts under **Settings → Appearance → Session switcher**. Each presents the same available sessions and uses the same control rules. The proposed settings path and initial layout can change during interface design.
+**Decision.** Offer a grouped panel, quick tabs and a persistent list. All three expose the same sessions and preserve controller ownership. The proposed menu path is **Settings → Appearance → Session switcher**. The initial layout remains open.
 
 **Proposed default.** Use the grouped panel on first launch. Remember a manual selection on the current device across restarts. Do not change layouts automatically as hosts connect or disconnect. Always display the active host and session, even if the terminal keyboard covers part of the screen.
 

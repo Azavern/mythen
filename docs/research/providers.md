@@ -26,7 +26,7 @@ The developer selects an existing agent and workspace on the selected host. A su
 
 #### Agent autonomy
 
-**Decision.** Users choose Strict, Balanced or Automatic according to the connected agent’s capabilities. The proposed default is Balanced where it can enforce risk confirmation. Approval for installation stays separate. These modes do not change the behavior of Chat or commands the user types directly in Terminal.
+**Decision.** Users choose an autonomy level the connected agent can enforce. Strict, Balanced and Automatic are example labels. Balanced is a proposed starting point where risky actions can require confirmation. Each installation step still needs its own approval. The setting leaves Chat and commands typed in Terminal unchanged.
 
 **Shared workspaces.** The proposed initial grant is Chat only. Agent requires a separate grant. The selected autonomy level cannot expand the member's model list, project access, usage limit or access period. A member who can supervise an agent does not automatically receive an interactive shell.
 
@@ -35,7 +35,7 @@ The developer selects an existing agent and workspace on the selected host. A su
 | Level | Example behavior for the same repair |
 | --- | --- |
 | Strict | Ask before editing a file or running a command. Explain any additional prompts for reading files. |
-| Balanced · default | Allow routine work within verified project boundaries. Ask before risky changes such as deleting project data or sending private code to a new destination. |
+| Balanced · proposed default | Allow routine work within verified project boundaries. Ask before risky changes such as deleting project data or sending private code to a new destination. |
 | Automatic | Use the agent’s supported automation for eligible work within the displayed limits. Required safety checks and outstanding permission requests still apply. |
 
 **Availability.** Treat each level as a promise about what the user will experience. Verify the provider, version, account restrictions, sandbox and applicable rules. If the requested behavior cannot be enforced, explain the limitation and offer a verified stricter option. Do not silently grant broader permissions or use a bypass flag to simulate Automatic.

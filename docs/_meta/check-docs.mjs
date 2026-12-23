@@ -109,13 +109,49 @@ for (const line of design.split("\n").filter(line => /^\| UI-\d{2} \|/.test(line
     id + " missing behavior, sample label or walkthrough");
 }
 
+// Prerequisites must refer to earlier entries. This also rules out cycles.
+const plans = new Map();
+const deliveryPlans = new Map();
+const indexed = new Set();
+for (const [link, title, after, count, outcome] of rowsInSection("planning/ROADMAP", "## 1. ").slice(2)) {
+  const match = link.match(/^\[(\d{2})\]\(phases\/(\d{2}-[a-z0-9-]+\.md)\)$/);
+  if (!match) { errors.push("Invalid phase link " + link); continue; }
+  const [, number, file] = match;
+  const path = "docs/planning/phases/" + file;
+  const source = docs.get(path) ?? "";
+  check(!plans.has(number) && file.startsWith(number + "-"), "Invalid or duplicate phase " + number);
+  check(title && outcome && source.startsWith("# Phase " + number + " · " + title + "\n"),
+    "Phase " + number + " title mismatch");
+  check(source.includes("**Outcome.** " + outcome + "\n"), "Phase " + number + " outcome mismatch");
+  const deps = after === "Start" ? [] : (after ?? "").split(", ");
+  check((plans.size === 0) === (after === "Start") && new Set(deps).size === deps.length
+    && deps.every(key => plans.has(key)), "Invalid prerequisites for phase " + number);
+  const links = deps.map(key => "[" + key + "](" + plans.get(key)?.file + ")");
+  const expected = after === "Start" ? "Gate 3 planning baseline" : links.join(", ");
+  check(source.includes("**Prerequisites.** " + expected + "\n"), "Phase " + number + " prerequisite mismatch");
+  const scope = source.match(/^\*\*Delivery targets\.\*\* (.+)$/m)?.[1] ?? "";
+  const assignments = scope.match(/\bN?FR-\d{3}\b/g) ?? [];
+  check(scope && String(assignments.length) === count, "Phase " + number + " target count mismatch");
+  for (const id of assignments) {
+    check(needs.has(id) && !deliveryPlans.has(id), "Unknown or duplicate delivery target " + id);
+    deliveryPlans.set(id, "[" + number + "](planning/phases/" + file + ")");
+  }
+  indexed.add(path);
+  plans.set(number, { file, title, assignments });
+}
+for (const path of docs.keys()) {
+  if (path.startsWith("docs/planning/phases/")) check(indexed.has(path), "Unindexed plan " + path);
+}
+for (const id of needs) check(deliveryPlans.has(id), "Missing delivery target " + id);
+
 const seen = new Set();
 const reverse = new Map([...components, ...screens, ...controls].map(key => [key, []]));
 let testReferences = 0;
 for (const row of get("traceability").split("\n").filter(line => /^\| (?:NFR|FR)-/.test(line))) {
   const fields = row.split("|").slice(1, -1).map(value => value.trim());
-  const [id, title, component, screen, control, test, phase, status] = fields;
-  check(fields.length === 8, id + " needs eight matrix fields");
+  const [id, title, component, screen, control, test, plan, phase, status] = fields;
+  check(fields.length === 9, id + " needs nine matrix fields");
+  check(plan && deliveryPlans.get(id) === plan, id + " mismatched delivery plan");
   check(needs.has(id) && !seen.has(id), "Unknown or repeated " + id);
   seen.add(id);
   const [family, scenario, references, ...unexpected] = (test ?? "").split(" · ");
@@ -152,7 +188,7 @@ function countLinks(catalog) {
   return count;
 }
 const total = { markdown: docs.size, localLinks, externalUrlsNotTested: external.size,
-  decisions: decisions.size, risks: risks.size,
+  decisions: decisions.size, risks: risks.size, phasePlans: plans.size, deliveryTargets: deliveryPlans.size,
   requirements: needs.size, testReferences, screens: screens.size, controls: controls.size, components: components.size,
   componentLinks: countLinks(components), screenLinks: countLinks(screens), controlLinks: countLinks(controls) };
 console.log(JSON.stringify(total));
@@ -163,5 +199,10 @@ if (errors.length) {
   console.log("Documentation structure passed. All matrix references resolve in both directions.");
   if (process.argv.includes("--reverse")) {
     for (const [key, requirements] of reverse) console.log(key + " -> " + requirements.join(", "));
+  }
+  if (process.argv.includes("--phases")) {
+    for (const [number, { title, assignments }] of plans) {
+      console.log(number + " " + title + " -> " + (assignments.join(", ") || "Feasibility only"));
+    }
   }
 }
