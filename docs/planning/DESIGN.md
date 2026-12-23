@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.3 | 2026-12-23 | Draft for review | Product owner |
+| 0.4 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Principles and tone
 
@@ -125,7 +125,11 @@ Before the first send, display a selector in Chat and explain each option. Show 
 
 Offer separate controls for **Time limit** and **Storage limit** under Chat history. Each switch has its own value, unit and enabled state. Let the user turn both off. Identify the current store by device or VPS name. Explain that temporary mode has no saved history to manage.
 
-[ASSUMPTION] Start with both limits off. Display the last measured usage, time of measurement and a preview of affected conversations before authorizing any removal. Keep saving a preference separate from deleting content. Provide an accessible summary in text alongside any usage bar.
+[ASSUMPTION] Start with both limits off. Display the last measured usage and time of measurement. Provide an accessible summary in text alongside any usage bar.
+
+**Cleanup mode.** In UI-12, select **Ask every time** by default. Show the store, affected conversations and estimated space before each removal. Offer **Cancel** and **Delete selected chats**. Cancelling or leaving the screen keeps the history intact. Confirming once leaves the mode unchanged.
+
+Offer **Automatic cleanup** as a separate choice. Before enabling it, explain which store and limits it covers and that future eligible batches will be removed without another prompt. Keep **Ask every time** available on the same screen. Changing a limit by itself must never turn on automatic cleanup.
 
 | Situation | Proposed guidance |
 | --- | --- |
@@ -167,6 +171,7 @@ Use original or appropriately licensed assets and record provenance. Pair a host
 | 0.1 | 2026-12-23 | Proposed screen inventory, responsive terminal behavior, replay and accessibility checks. |
 | 0.2 | 2026-12-23 | Added history choices, privacy guidance and a distinct save error in Chat. |
 | 0.3 | 2026-12-23 | Added independent limit controls and proposed usage previews. |
+| 0.4 | 2026-12-23 | Separated a one-time cleanup confirmation from the automatic setting. |
 
 ## 11. References
 

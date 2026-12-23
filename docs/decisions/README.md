@@ -15,6 +15,7 @@ Capture one settled choice per file. Acceptance covers only the choice in sectio
 | [DEC-007](DEC-007-access.md) | Keep Mythen free with voluntary donations | Accepted | 2026-12-23 |
 | [DEC-008](DEC-008-chat-history.md) | Choose where Mythen saves Chat history | Accepted | 2026-12-23 |
 | [DEC-009](DEC-009-personal-retention.md) | Combine time and storage limits for personal Chat | Accepted | 2026-12-23 |
+| [DEC-010](DEC-010-cleanup-consent.md) | Confirm personal cleanup by default | Accepted | 2026-12-23 |
 
 ## 2. Template
 

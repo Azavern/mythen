@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.3 | 2026-12-23 | Draft for review | Product owner |
+| 0.4 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. System boundaries
 
@@ -145,6 +145,23 @@ Test with three synthetic markers, then relaunch, reconnect from another profile
 
 Repeat with total size exactly equal to the cap, a new message after preview, one active chat larger than the cap, a second host with identical thread names and temporary mode. Verify that no rule crosses author or store boundaries.
 
+### 5.3 Cleanup authorization and interruption
+
+[DEC-010](../decisions/DEC-010-cleanup-consent.md) sets the default to confirmation for every batch. The following execution rules are proposed for both personal stores.
+
+| Event | Proposed response |
+| --- | --- |
+| No eligible records or both limits off | Do nothing. Do not request approval |
+| Eligible batch in confirmation mode | Preview the store, affected chats and expected savings. Bind one confirmation to that exact batch. Cancel, dismissal or timeout grants no authority |
+| Explicit opt-in to automatic mode | Record the selected store, author and current rule revision. Check that grant before each removal |
+| User disables automation, changes a rule or restores settings | Invalidate pending automatic work. Return to confirmation for the affected policy |
+| A chat changes or becomes active after selection | Exclude that chat and recompute. Never extend a previous confirmation to additional records |
+| Disconnect or partial failure | Inspect the store on return. Show what was removed, retained or remains unknown. Never replay a stale batch |
+
+Use a version check at the point of deletion. Stop if the adapter cannot confirm authorization and record identity together. A personal SSH client can evaluate cleanup when connected. Automatic mode alone cannot schedule work on an unreachable VPS.
+
+**Revocation test.** Queue two eligible records. After the first removal, switch to confirmation mode. Verify that the second remains until confirmed. Repeat with the second record receiving a message, a changed host identity and a lost connection. Report the first removal accurately in each case.
+
 ## 6. Integration contracts
 
 The following logical messages illustrate a structured integration. They are synthetic and define no public HTTP endpoint. The server derives identity from the authenticated connection. Never place a secret in the envelope.
@@ -237,6 +254,7 @@ Only documentation is in scope for this draft. Revisit module boundaries after t
 | 0.1 | 2026-12-23 | Defined candidate boundaries, state, contracts and recovery cases. |
 | 0.2 | 2026-12-23 | Distinguished history persistence, model execution and recovery for each Chat mode. |
 | 0.3 | 2026-12-23 | Proposed retention evaluation, stale-preview checks and a worked size calculation. |
+| 0.4 | 2026-12-23 | Added cleanup authority, interruption handling and a revocation test. |
 
 ## 14. References
 

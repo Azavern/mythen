@@ -25,6 +25,6 @@ Temporary mode has no saved Mythen transcript to clean up. A personal rule does 
 
 [ASSUMPTION] Evaluate time first, then account for the remaining size once. Preview the effect on the selected store. A change to either limit must not silently authorize deletion. See the [worked example](../planning/BLUEPRINT.md) and [design](../planning/DESIGN.md).
 
-[UNDECIDED] Choose the cleanup authorization model. Initial values, timing, the age reference and handling of active conversations are proposed design details.
+See [DEC-010](DEC-010-cleanup-consent.md) for cleanup authorization. Initial values, timing, the age reference and handling of active conversations are proposed design details.
 
 [Decision index](README.md) · [Requirements](../planning/PRD.md)

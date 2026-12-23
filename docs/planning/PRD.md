@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.3 | 2026-12-23 | Draft for review | Product owner |
+| 0.4 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Executive summary
 
@@ -93,6 +93,8 @@ MoSCoW priorities apply to the personal Android release. “Won’t in personal 
 | FR-037 | Must | Restrict history retrieval on a replacement device to retained VPS conversations available to the verified identity. | Given three chats in different modes, when the same authorized user connects from a fresh phone, then only the retained VPS chat is recoverable and no model request is repeated. |
 | FR-038 | Must | Let users configure time and storage limits independently for saved personal Chat history. | Given a device or VPS history store, when the user saves and reopens each combination of the two switches, then all four configurations persist and changing one limit leaves the other unchanged. |
 | FR-039 | Must | Evaluate only enabled limits against the applicable personal history. | Given a small old chat and a large recent chat, when each limit is tested alone, together and disabled, then time and size are evaluated independently, no conversation is counted twice and both disabled produce no cleanup candidates. |
+| FR-040 | Must | Ask for confirmation before each personal history cleanup by default. | Given two eligible batches, when the user confirms the first and dismisses the second, then only the confirmed records are removed and confirmation remains the default. |
+| FR-041 | Must | Let the user explicitly enable automatic personal cleanup and return to confirmation mode. | Given an enabled limit, when the user opts in, runs one eligible cleanup and switches back, then that cleanup needs no extra prompt and the next batch waits for confirmation. |
 
 ## 7. Non-functional requirements
 
@@ -174,7 +176,7 @@ flowchart TD
 
 ## 12. Open questions
 
-See the [discovery register](../_meta/DISCOVERY.md) for cleanup authorization, recovery, target markets, platform support and release decisions. Ownership of an app workspace does not by itself establish permission to distribute a provider account.
+See the [discovery register](../_meta/DISCOVERY.md) for backup scope, recovery, target markets, platform support and release decisions. Ownership of an app workspace does not by itself establish permission to distribute a provider account.
 
 ## 13. Change History
 
@@ -183,6 +185,7 @@ See the [discovery register](../_meta/DISCOVERY.md) for cleanup authorization, r
 | 0.1 | 2026-12-23 | Captured the interview, milestones, glossary and proposed acceptance cases. |
 | 0.2 | 2026-12-23 | Added storage choices and replacement-device scenarios for Mythen Chat. |
 | 0.3 | 2026-12-23 | Added independent time and storage limits and acceptance tests for all four configurations. |
+| 0.4 | 2026-12-23 | Added per-batch confirmation and opt-in automatic cleanup under [DEC-010](../decisions/DEC-010-cleanup-consent.md). |
 
 ## 14. References
 

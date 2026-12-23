@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.3 | 2026-12-23 | Draft for review | Product owner |
+| 0.4 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Purpose and data classes
 
@@ -79,7 +79,9 @@ Use authenticated SSH for remote transport and verified HTTPS for external provi
 
 Only saved personal Chat records are eligible under [DEC-009](../decisions/DEC-009-personal-retention.md). Limit cleanup to verified, owned records. A transcript must never supply a deletion path. Never delete unrelated project files, backups, provider records, shared copies or another user's data to free space. Explain that removing a Mythen record cannot prove erasure elsewhere.
 
-[UNDECIDED] Decide whether each removal needs confirmation or may follow an explicit standing authorization. Until that policy is approved, the design supports a non-destructive preview only. Fail closed if the record changed, authorization expired or the target is unavailable. Report partial outcomes without recording message content.
+Under [DEC-010](../decisions/DEC-010-cleanup-consent.md), SEC-017 requires an explicit confirmation for the current batch unless the user chose automatic cleanup for that personal history. One confirmation must never authorize a later batch. Switching back to confirmation revokes permission for further automatic removals. Check for a changed record, revoked grant or unavailable target before each removal. Stop if the check fails. Report partial outcomes without recording message content.
+
+Test both modes on a VPS and on the device. Dismiss a preview, reuse an old confirmation, revoke automation while cleanup is queued and reopen a candidate in another session. Verify zero unapproved removals. A failed cleanup must never change the provider, repeat a request or silently switch history stores.
 
 ## 6. Application safety
 
@@ -149,6 +151,7 @@ Review boundaries before coding. Add negative tests with each change. Use static
 | 0.1 | 2026-12-23 | Mapped proposed controls to threats, operations and negative tests. |
 | 0.2 | 2026-12-23 | Added SEC-016 and checks for unintended persistence in each history mode. |
 | 0.3 | 2026-12-23 | Added SEC-017 for personal retention and stale cleanup requests. |
+| 0.4 | 2026-12-23 | Defined one-time consent and revocation checks for automatic personal cleanup. |
 
 ## 13. References
 

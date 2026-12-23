@@ -22,7 +22,8 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 | E · Safety | Key-first login with password support, default configurable lock, stepwise consent and private history with opt-in sharing. | FINAL |
 | E · History | [DEC-008](../decisions/DEC-008-chat-history.md). Mythen Chat history defaults to the selected VPS. Users can select the current device or temporary mode. | FINAL |
 | E · Personal retention | [DEC-009](../decisions/DEC-009-personal-retention.md). Users may enable a time limit, a storage limit, both or neither. | FINAL |
-| E · Operations | Cleanup authorization, shared retention, export, credential recovery, reporting contact and jurisdictions. | OPEN |
+| E · Cleanup | [DEC-010](../decisions/DEC-010-cleanup-consent.md). Ask before each personal cleanup by default. Automatic cleanup requires an explicit choice. | FINAL |
+| E · Operations | Personal backup scope, shared retention, export, credential recovery, reporting contact and jurisdictions. | OPEN |
 | F · Interaction | English and Indonesian, skippable first-run guide, replay without resetting progress and configurable session switching. | FINAL |
 | F · Defaults | Grouped session panel, device language, one-minute background lock, Balanced agent policy and Chat-only invitations as starting points. | ASSUMPTION |
 | G · Governance | [DEC-006](../decisions/DEC-006-governance.md). Owner direction, AI engineering, open contributions and MPL 2.0. | FINAL |
@@ -36,7 +37,7 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 
 | Order | Subject | Working proposal | What resolves it |
 | --- | --- | --- | --- |
-| 1 | Personal cleanup | Preview the affected conversations before removal. Offer automatic cleanup only after an explicit choice. | Owner choice of how much authority a configured limit grants |
+| 1 | Personal backups | Offer a user-controlled encrypted export of settings and connection profiles, with device-only conversations as an optional selection. Exclude credentials and standing approvals. | Owner choice of what to restore when changing phones |
 | 2 | Recovery | Use an independent host console and per-device keys. Define what survives device loss, uninstall, revocation and VPS loss. | Owner expectations, then an actual replacement-device exercise |
 | 3 | Disconnected work | Reattach to surviving processes. Keep ambiguous sends unresolved. Use in-app refresh first. | Validate tmux, logout policy, process death, reboot and notification alternatives |
 | 4 | Compatibility | Begin with supported Ubuntu LTS and Debian Stable images. Select versions, CPU families, minimum OS and resource profiles per tool. | Engineering records a reproducible test matrix and stack selection |
