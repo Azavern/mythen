@@ -12,15 +12,15 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 
 | ID | Requirement | Component | Screen | Control | Test | Plan | Phase | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| FR-001 | First launch | SETUP, APP | UI-01, UI-06 | SEC-001, SEC-003 | UI · FR-001 · 8.1 | [02](planning/phases/02-foundation.md) |  | PLANNED |
-| FR-002 | Practice | SETUP, APP | UI-01, UI-04, UI-09 | SEC-001 | Isolation · FR-002 · 8.1 | [02](planning/phases/02-foundation.md) |  | PLANNED |
-| FR-003 | Replay | SETUP, APP, SESSION | UI-12, UI-01, UI-06, UI-04 | SEC-001, SEC-004 | Regression · FR-003 · 8.1 | [02](planning/phases/02-foundation.md) |  | PLANNED |
+| FR-001 | First launch | SETUP, APP | UI-01, UI-06 | SEC-001, SEC-003 | UI · FR-001 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
+| FR-002 | Practice | SETUP, APP | UI-01, UI-04, UI-09 | SEC-001 | Isolation · FR-002 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
+| FR-003 | Replay | SETUP, APP, SESSION | UI-12, UI-01, UI-06, UI-04 | SEC-001, SEC-004 | Regression · FR-003 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-004 | First VPS | SETUP, LINK, HOST, TERM, AGENT, CHAT | UI-02, UI-03, UI-04, UI-09, UI-05, UI-07, UI-08 | SEC-002, SEC-003, SEC-005, SEC-010 | Journey · FR-004 · 8.1, 8.2 | [08](planning/phases/08-providers.md) |  | PLANNED |
 | FR-005 | Linux setup | SETUP, HOST, LINK | UI-02, UI-03, UI-04, UI-05 | SEC-003, SEC-002, SEC-006 | Compatibility · FR-005 · 8.1 | [03](planning/phases/03-ssh.md) |  | PLANNED |
 | FR-006 | Connection profiles | LINK, SESSION, STORE | UI-03, UI-06 | SEC-004, SEC-002, SEC-005 | Integration · FR-006 · 5.1, 8.3 | [03](planning/phases/03-ssh.md) |  | PLANNED |
 | FR-007 | Host trust | LINK, STORE | UI-03 | SEC-002, SEC-005 | Security · FR-007 · 5.1, 6.1 | [03](planning/phases/03-ssh.md) |  | PLANNED |
 | FR-008 | SSH login | LINK, STORE | UI-03, UI-10 | SEC-005, SEC-002 | Security · FR-008 · 5.1, 6.1 | [03](planning/phases/03-ssh.md) |  | PLANNED |
-| FR-009 | Setup consent | SETUP, HOST, LINK | UI-04, UI-03, UI-09 | SEC-003, SEC-002, SEC-005 | Consent · FR-009 · 8.1 | [02](planning/phases/02-foundation.md) |  | PLANNED |
+| FR-009 | Setup consent | SETUP, HOST, LINK | UI-04, UI-03, UI-09 | SEC-003, SEC-002, SEC-005 | Consent · FR-009 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-010 | Optional helper | HOST, SETUP, LINK, TERM, AGENT, CHAT, STORE | UI-04, UI-05, UI-07, UI-08 | SEC-006, SEC-003, SEC-004, SEC-008, SEC-010, SEC-016 | Integration · FR-010 · 5.1 | [08](planning/phases/08-providers.md) |  | PLANNED |
 | FR-011 | Terminal | TERM, SESSION, LINK | UI-05, UI-06 | SEC-004, SEC-007 | Routing · FR-011 · 8.3 | [04](planning/phases/04-terminal.md) |  | PLANNED |
 | FR-012 | Mobile input | TERM, SESSION | UI-05, UI-06 | SEC-007, SEC-004 | Device · FR-012 · 8.3 | [04](planning/phases/04-terminal.md) |  | PLANNED |
@@ -34,11 +34,11 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-020 | API presets | CHAT, SETUP, HOST | UI-09, UI-04, UI-08 | SEC-010, SEC-003, SEC-005, SEC-011 | Contract · FR-020 · 8.2 | [08](planning/phases/08-providers.md) |  | PLANNED |
 | FR-021 | Custom endpoint | CHAT, HOST, STORE, SETUP | UI-09, UI-08, UI-04 | SEC-011, SEC-005, SEC-010, SEC-003 | Security · FR-021 · 8.2 | [07](planning/phases/07-chat.md) |  | PLANNED |
 | FR-022 | Self-hosted model | SETUP, HOST, CHAT | UI-09, UI-04, UI-08 | SEC-003, SEC-006, SEC-010 | Capacity · FR-022 · 8.4 | [08](planning/phases/08-providers.md) |  | PLANNED |
-| FR-023 | App lock | APP, STORE, SESSION | UI-10, UI-06, UI-07, UI-12 | SEC-005, SEC-008, SEC-020 | Device · FR-023 · 6.1 | [02](planning/phases/02-foundation.md) |  | PLANNED |
+| FR-023 | App lock | APP, STORE, SESSION | UI-10, UI-06, UI-07, UI-12 | SEC-005, SEC-008, SEC-020 | Device · FR-023 · 6.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-024 | Languages | APP, TERM, SETUP | UI-12, UI-01, UI-04, UI-05 | SEC-007, SEC-004 | Localization · FR-024 · 8.1 | [11](planning/phases/11-personal.md) |  | PLANNED |
 | FR-025 | Status alerts | NOTIFY, APP, SESSION | UI-11, UI-16 | SEC-012, SEC-008 | Lifecycle · FR-025 · 8.5 | [10](planning/phases/10-alerts.md) |  | PLANNED |
 | FR-026 | Cost transparency | SETUP, CHAT, HOST, TERM, AGENT | UI-09, UI-04, UI-08, UI-05, UI-07 | SEC-010, SEC-003, SEC-011 | Consent · FR-026 · 8.2 | [05](planning/phases/05-agents.md) |  | PLANNED |
-| FR-027 | Free access | APP, SETUP | UI-12, UI-01 | SEC-013 | Product · FR-027 · 8.1 | [02](planning/phases/02-foundation.md) |  | PLANNED |
+| FR-027 | Free access | APP, SETUP | UI-12, UI-01 | SEC-013 | Product · FR-027 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-028 | Workspace invitations | INVITE, POLICY, HOST | UI-13, UI-03 | SEC-014, SEC-002, SEC-009 | Membership · FR-028 · 6.1 | [12](planning/phases/12-membership.md) |  | PLANNED |
 | FR-029 | Member policy | POLICY, HOST, SESSION, CHAT | UI-13, UI-05, UI-07, UI-08 | SEC-009, SEC-015, SEC-020 | Authorization · FR-029 · 6.1 | [12](planning/phases/12-membership.md) |  | PLANNED |
 | FR-030 | Independent instances | HOST, POLICY, SESSION, STORE, AGENT, CHAT | UI-13, UI-06, UI-08, UI-05, UI-07 | SEC-015, SEC-004, SEC-009 | Isolation · FR-030 · 6.1 | [12](planning/phases/12-membership.md) |  | PLANNED |
@@ -70,5 +70,5 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | NFR-006 | Accessibility | APP, SETUP, SESSION, AGENT, LINK | UI-04, UI-06, UI-07, UI-03 | SEC-007, SEC-003, SEC-008, SEC-002 | Accessibility · NFR-006 · 7.1 | [11](planning/phases/11-personal.md) |  | PLANNED |
 | NFR-007 | Language coverage | APP, TERM, SETUP | UI-12, UI-01, UI-04, UI-05 | SEC-007, SEC-003 | Catalog · NFR-007 · 7.1 | [11](planning/phases/11-personal.md) |  | PLANNED |
 | NFR-008 | Development budget | NOTIFY, SETUP, HOST | UI-11, UI-04, UI-09, UI-16 | SEC-012, SEC-013, SEC-021 | Budget · NFR-008 · 7.1 | [11](planning/phases/11-personal.md) |  | PLANNED |
-| NFR-009 | Unattended setup | SETUP, LINK, HOST | UI-04, UI-03, UI-09 | SEC-003, SEC-002 | Negative · NFR-009 · 7.1 | [02](planning/phases/02-foundation.md) |  | PLANNED |
+| NFR-009 | Unattended setup | SETUP, LINK, HOST | UI-04, UI-03, UI-09 | SEC-003, SEC-002 | Negative · NFR-009 · 7.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | NFR-010 | Session endurance | SESSION, APP, LINK, TERM, AGENT | UI-06, UI-05, UI-07, UI-10 | SEC-008, SEC-004, SEC-005, SEC-020 | Endurance · NFR-010 · 7.1 | [11](planning/phases/11-personal.md) |  | PLANNED |

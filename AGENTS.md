@@ -30,7 +30,14 @@ git diff --check
 git diff --cached --check
 ```
 
-Application install, run, test, lint and build commands remain [UNDECIDED]. After stack selection, verify them on a clean workspace and update Guidelines section 9 and this file. Documentation checks establish no device, provider or application behavior.
+Verified Phase 02 application commands on Windows (Gradle `9.6.1`, AGP `9.3.3`, Kotlin `2.4.21`, `JAVA_HOME` set to Android Studio's bundled JBR `25.0.4`, gitignored `local.properties` holding `sdk.dir`). Omit `--offline` only on first sync in a clean cache:
+
+```powershell
+.\gradlew.bat :core:test --offline --no-daemon
+.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon
+```
+
+Documentation checks establish no device, provider or application behavior.
 
 ```text
 AGENTS.md                 Task instructions

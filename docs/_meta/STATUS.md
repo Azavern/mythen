@@ -1,6 +1,6 @@
 # Mythen working state
 
-Updated 2026-12-24 · Phase 01 complete (DEC-015: Native Android Kotlin) · Ready for Phase 02
+Updated 2026-12-24 · Phase 02 complete (7 targets VERIFIED) · Ready for Phase 03
 
 ## 1. Resume here
 
@@ -66,4 +66,13 @@ See [phase-01-trial.md](../implementation/phase-01-trial.md) for full reproducti
 - [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Owner directed physical-phone USB ADB testing only (no emulator). Offline Kotlin APK: cold launch `977 ms`, `TOTAL PSS: 91322 KB`, `PASS · routing-1`, `PASS · Android Keystore`, `EN`/`ID` toggle preserved `B1` and `draft-b1`, `Simulate A2 alert` and `Review paste` -> `Cancel` kept `B1` selected, zero `logcat` errors. USB loopback SSH lab (`adb -d reverse`): cold launch `667 ms`, `TOTAL PSS: 87522 KB`, `A1` (`alpha`, `/lab/project-a`) and `B1` (`bravo`, `/lab/project-b`) connected with pinned keys and isolated transcripts, zero `logcat` errors, reverse forwards and fixture torn down.
 - [VERIFIED: real-VPS owner check on physical Android 12 USB phone, 2026-12-24] Temporary `trials/kotlin/vps/` (`local.mythen.trial.vps`) succeeded on a real VPS using a temporary Ed25519 key after bundling local `bcprov-jdk18on-1.84.jar` for JSch `0.2.16` (recorded in [LRN-001](../learnings/LRN-001-jsch-android-ed25519-bcprov.md)). Local temporary key files were deleted after confirmation; zero host/credential details recorded.
 - `.gitignore` now ignores both `/trials/flutter/` and `/bridge/`.
-- [UNTESTED] Remaining physical-phone NFR checks (TalkBack, 200% text scaling, p95 latency, battery, endurance, process death), passphrase/password/mismatch checks on a real VPS, and live provider routes carry forward into Phase 02 through Phase 11. All 60 matrix rows remain PLANNED pending Phase 02 implementation.
+- [UNTESTED] Remaining physical-phone NFR checks (TalkBack, 200% text scaling, p95 latency, battery, endurance, process death), passphrase/password/mismatch checks on a real VPS, and live provider routes carry forward into Phase 02 through Phase 11.
+
+## 7. Phase 02 checks on 24 December 2026
+
+See [phase-02-foundation.md](../implementation/phase-02-foundation.md). Matrix rows `FR-001`, `FR-002`, `FR-003`, `FR-009`, `FR-023`, `FR-027`, and `NFR-009` are now `VERIFIED` (the other 53 rows remain `PLANNED`).
+
+- [VERIFIED: `.\gradlew.bat :core:test --offline --no-daemon`, 2026-12-24] 21/21 JUnit 4 tests passed (0 failures, 0 errors, 0 skipped).
+- [VERIFIED: `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon`, 2026-12-24] `android-debug.apk` built (`compileSdk = 37`, `minSdk = 26`, `targetSdk = 36`), lint passed, zero `INTERNET` permission (`aapt2 dump permissions`).
+- [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Install `Success`, cold launch `4342 ms`, `TOTAL PSS: 140789 KB`, zero `logcat` errors; `UI-10` lock screen rendered in Indonesian (`Mythen terkunci`, `Buka kunci Mythen`, `Mode offline: tanpa izin jaringan`).
+- [VERIFIED: owner physical-phone walkthrough, 2026-12-24] Interactive walkthrough (`UI-10` unlock, `UI-01` practice/skip, `UI-06` draft, `UI-04` decline/approve/disconnect/unknown, `UI-12` EN/ID toggle and replay preserving draft) completed on the physical Android 12 USB phone. Dedicated TalkBack and 200% font-scale audit remains open for Phase 11 (`NFR-006`, `NFR-007`).

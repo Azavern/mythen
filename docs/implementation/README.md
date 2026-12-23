@@ -7,3 +7,4 @@ Phase 01 (Android feasibility trial) is complete with [DEC-015](../decisions/DEC
 | Number | Name | Status | Planning version | Record |
 | --- | --- | --- | --- | --- |
 | 01 | Android feasibility trial | Done | Roadmap 0.2, Blueprint 0.9 | [phase-01-trial.md](phase-01-trial.md) |
+| 02 | App lock, practice and consent | Done | Roadmap 0.2, Blueprint 0.9 | [phase-02-foundation.md](phase-02-foundation.md) |

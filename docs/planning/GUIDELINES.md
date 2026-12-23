@@ -182,7 +182,11 @@ Check each exit code. Inspect changed and untracked files explicitly. A successf
 
 ### 9.2 Proposed execution environments
 
-1. **Local and contribution checks.** Run the available documentation checks now. Add pinned format, analysis, unit and offline adapter tests only after a stack is selected. Keep fixture runs independent of external services and measure new required spend as zero.
+1. **Local and contribution checks.** Verified Windows Gradle commands (from repository root with `JAVA_HOME` pointing to Android Studio's bundled OpenJDK `25.0.4` and gitignored `local.properties` defining `sdk.dir`; Gradle `9.6.1`, AGP `9.3.3`, Kotlin `2.4.21`, `compileSdk = 37`, `targetSdk = 36`, `minSdk = 26`):
+   - `.\gradlew.bat :core:test --offline --no-daemon` (JVM unit tests, exit 0, no device needed).
+   - `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon` (debug APK and lint, exit 0, no device needed after initial plugin sync).
+   - `.\gradlew.bat clean --no-daemon` (cleanup generated outputs).
+   - First-time sync on a clean cache needs network once to resolve `org.jetbrains.kotlin.jvm:2.4.21` and `junit:junit:4.13.2`; routine runs stay `--offline` at IDR 0.
 2. **Isolated integration.** Use disposable hosts with test credentials, scoped service accounts and a clean restore point. Record exact versions. Do not mount a developer's home directory or supply production secrets.
 3. **Physical device and optional live verification.** Obtain separate authorization for a real account, VPS or bot recipient. Preview costs and data destinations. Record simulation, device and live test results separately. Missing authorization leaves the live path untested.
 4. **Distribution.** Build from a reviewed revision. Restrict signing and publication to explicitly authorized maintainers and environments. Confirm recovery instructions, notices and matching source before publication. No hosted workflow or store enrollment is assumed.

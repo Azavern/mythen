@@ -3,3 +3,12 @@
 
 # Local agent-to-agent coordination mailbox. Never track or commit.
 /bridge/
+
+# Local Gradle and Android build artifacts.
+/local.properties
+/.gradle/
+**/build/
+/.idea/
+*.iml
+*.jks
+*.keystore
