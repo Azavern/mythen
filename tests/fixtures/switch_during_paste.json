@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "revision": "routing-1",
+  "scenario": "switch_during_paste",
+  "sessions": [
+    {
+      "id": "A1",
+      "host": "A",
+      "address": "a.example.invalid",
+      "account": "alpha",
+      "workspace": "project-a",
+      "remoteId": "run-a1",
+      "hostEpoch": 1,
+      "controllerEpoch": 1,
+      "mode": "terminal",
+      "label": "Build",
+      "draft": "draft-a1"
+    },
+    {
+      "id": "A2",
+      "host": "A",
+      "address": "a.example.invalid",
+      "account": "alpha",
+      "workspace": "project-a",
+      "remoteId": "run-a2",
+      "hostEpoch": 1,
+      "controllerEpoch": 1,
+      "mode": "agent",
+      "label": "Agent",
+      "draft": "draft-a2"
+    },
+    {
+      "id": "B1",
+      "host": "B",
+      "address": "b.example.invalid",
+      "account": "bravo",
+      "workspace": "project-b",
+      "remoteId": "run-b1",
+      "hostEpoch": 1,
+      "controllerEpoch": 1,
+      "mode": "terminal",
+      "label": "Build",
+      "draft": "draft-b1"
+    }
+  ],
+  "selected": "B1",
+  "steps": [
+    {
+      "op": "send",
+      "id": "send-1",
+      "text": "control-b1"
+    },
+    {
+      "op": "preview",
+      "text": "pending-paste"
+    },
+    {
+      "op": "request",
+      "session": "A2",
+      "id": "edit-1"
+    },
+    {
+      "op": "rotate"
+    },
+    {
+      "op": "cancel"
+    }
+  ],
+  "expected": {
+    "selected": "B1",
+    "focus": "B1",
+    "drafts": {
+      "A1": "draft-a1",
+      "A2": "draft-a2",
+      "B1": "draft-b1"
+    },
+    "pending": {
+      "A2": "edit-1"
+    },
+    "preview": null,
+    "journal": [
+      {
+        "session": "B1",
+        "id": "send-1",
+        "kind": "send",
+        "text": "control-b1"
+      }
+    ]
+  }
+}

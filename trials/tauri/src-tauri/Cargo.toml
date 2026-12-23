@@ -1,0 +1,21 @@
+[package]
+name = "mythen-trial"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "mythen_trial"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["host"]
+host = []
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = "2"

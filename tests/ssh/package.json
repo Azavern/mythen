@@ -1,0 +1,8 @@
+{
+  "name": "mythen-loopback-ssh-trial",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "ssh2": "1.17.0"
+  }
+}

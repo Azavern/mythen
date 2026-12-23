@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Mythen · Session trial</title>
+  <link href="style.css" rel="stylesheet">
+  <!-- sample -->
+  <script defer src="trial.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1><svg viewBox="0 0 32 32" width="30" height="30" fill="none" aria-hidden="true">
+        <path d="M4 27V6L16 19L28 6V27M4 14L16 27L28 14" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+      </svg>Mythen</h1>
+      <button id="language">ID</button>
+      <button id="lock" data-text="lock"></button>
+    </header>
+    <div id="badge" class="eyebrow"></div>
+    <p id="notice" role="status"></p>
+    <div id="privacy" hidden>
+      <h2 data-text="locked"></h2>
+      <button id="unlock" class="primary" data-text="unlock"></button>
+    </div>
+    <section id="workspace" hidden>
+      <nav id="tabs"></nav>
+      <div class="row">
+        <div>
+          <h2 id="place"></h2>
+          <code id="workspaceId"></code>
+        </div>
+        <button id="link"></button>
+      </div>
+      <section id="disconnected" class="panel" hidden>
+        <h3 data-text="offline"></h3>
+        <p data-text="compare"></p>
+        <code id="identity" tabindex="-1"></code>
+        <button id="mismatch" data-text="mismatch"></button>
+        <button id="verify" class="primary" data-text="verify"></button>
+      </section>
+      <div id="session">
+        <div class="console">
+          <div class="row eyebrow">
+            <span id="mode"></span>
+            <span id="sessionId"></span>
+          </div>
+          <pre id="output" tabindex="0"></pre>
+        </div>
+        <div id="terminal">
+          <div class="composer">
+            <textarea id="draft" rows="2" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" maxlength="4096"></textarea>
+            <button id="send" class="primary" data-text="send"></button>
+          </div>
+          <section class="panel" id="paste" hidden>
+            <h3 id="pasteTitle"></h3>
+            <pre id="pasteText"></pre>
+            <div class="row">
+              <button id="cancel" data-text="cancel"></button>
+              <button id="confirm" class="primary" data-text="confirm"></button>
+            </div>
+          </section>
+          <section class="panel" id="setup" hidden>
+            <h3 data-text="setupTitle"></h3>
+            <code id="setupTarget"></code>
+            <p id="setupDetails" tabindex="-1"></p>
+            <div class="row">
+              <button id="cancelSetup" data-text="cancel"></button>
+              <button id="approveSetup" class="primary" data-text="approveSetup"></button>
+            </div>
+          </section>
+          <div class="row" id="tools">
+            <button id="preview" data-text="preview"></button>
+            <button id="prepare" data-text="prepare"></button>
+          </div>
+        </div>
+        <section id="approval" class="panel" hidden>
+          <h3 data-text="proposal"></h3>
+          <p id="requestDetails" tabindex="-1"></p>
+          <div class="row">
+            <button id="deny" data-text="deny"></button>
+            <button id="allow" class="primary" data-text="allow"></button>
+          </div>
+        </section>
+      </div>
+      <div id="alert" class="row">
+        <div>
+          <strong id="agentName"></strong>
+          <div id="agentState" role="status"></div>
+        </div>
+        <button id="request"></button>
+      </div>
+      <details id="trace">
+        <summary><span data-text="trace"></span> · <span id="count"></span></summary>
+        <ol id="events"></ol>
+      </details>
+      <footer data-text="warning"></footer>
+    </section>
+    <noscript>JavaScript is required for the local trial.</noscript>
+  </main>
+</body>
+</html>

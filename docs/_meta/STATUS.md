@@ -1,12 +1,14 @@
 # Mythen working state
 
-Updated 2026-12-23 · Gate 3 accepted for planning · All 15 phase plans drafted
+Updated 2026-12-24 · Phase 01 implementation in progress · Android feasibility
 
 ## 1. Resume here
 
-Read the [implementation sequence](../planning/ROADMAP.md), [Phase 01](../planning/phases/01-trial.md) and [phase index](../implementation/README.md). The owner requested the whole plan up front. No application work has started. On an implementation request, begin with the offline receiver test in Phase 01 section 1. Use duplicate Build labels and deliberately incorrect traces to prove the test can catch a wrong destination, a duplicate and a lost input. No VPS or paid provider is needed for that first change.
+The owner requested implementation against the [15-phase plan](../planning/ROADMAP.md) at `857666d` and coordinated work on each candidate. Start with [Phase 01](../planning/phases/01-trial.md) and the [phase index](../implementation/README.md). The shared fixture in `tests/fixtures/` is the contract. Candidate code stays in separate directories under `trials/`. Keep synthetic results, SSH integration, emulator observations and physical phone evidence separate.
 
-The first architecture decision follows comparable Android trial results. Start with Kotlin as a reference and compare Tauri and Flutter. No production stack has been selected. Bring the owner measured trade-offs and remaining unknowns. Continue routine work within authorized scope without repeating discovery.
+Use Kotlin as the reference and Tauri as the only comparison under [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md). Keep the excluded experiment local and untouched. The owner prioritizes useful working features and tests of safety, authority and data integrity. Avoid assertions about incidental labels and formatting. No production stack has been selected.
+
+**Current revisions.** Apply plan 0.2, blueprint 0.9, guidelines 0.3, roadmap 0.2 and the revised Phase 01 plan with PRD, security and design 0.8. The historical approvals below describe the original review.
 
 On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d`, [the Gate 2 plan](PLAN.md) at `09fe9ae`, [PRD 0.8](../planning/PRD.md) at `e79d0f2` and [blueprint 0.8](../planning/BLUEPRINT.md) at `f3eac64`. The owner then approved [security 0.8](../planning/SECURITY.md), [design 0.8](../planning/DESIGN.md) and [engineering guidelines 0.2](../planning/GUIDELINES.md) at `5271fce`, followed by [AGENTS.md](../../AGENTS.md) at `ab5a192`. Read [the map](../README.md) and [the matrix](../traceability.md) before editing.
 
@@ -16,6 +18,7 @@ On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d`, [the Ga
 - [DEC-004](../decisions/DEC-004-sessions.md) · [DEC-005](../decisions/DEC-005-workspaces.md) · [DEC-006](../decisions/DEC-006-governance.md) · [DEC-007](../decisions/DEC-007-access.md)
 - [DEC-008](../decisions/DEC-008-chat-history.md) · [DEC-009](../decisions/DEC-009-personal-retention.md) · [DEC-010](../decisions/DEC-010-cleanup-consent.md)
 - [DEC-011](../decisions/DEC-011-selective-backup.md) · [DEC-012](../decisions/DEC-012-session-persistence.md) · [DEC-013](../decisions/DEC-013-notifications.md)
+- [DEC-014](../decisions/DEC-014-exclude-flutter.md) · Kotlin reference and Tauri comparison only
 
 ## 3. Active assumptions and questions
 
@@ -51,3 +54,14 @@ The working repository is [Azavern/mythen](https://github.com/Azavern/mythen). P
 - [VERIFIED: `node docs/_meta/check-docs.mjs --reverse`] All 60 scenarios and 68 PRD section references resolve. All 538 assignments to 12 components, 16 screens and 21 controls remain intact.
 - The first run of the extended checker failed because a per-row variable masked the plan lookup. Renamed the lookup and reran the checks. All 22 in-memory negative cases were rejected, including circular or missing prerequisites, duplicate targets, stale references and an unsupported VERIFIED claim.
 - [UNTESTED] Application builds, actual SSH endpoints, phone behavior, current provider compatibility and live delivery remain unverified. The tool inventory in Phase 01 is limited to local discovery. The implementation plan does not commit to dates, spending or a public release.
+
+## 6. Phase 01 checks on 24 December 2026
+
+See [phase-01-trial.md](../implementation/phase-01-trial.md) for full reproduction steps, deviations, security checks, and known debt.
+
+- [VERIFIED: `node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs trials/tauri/trial.test.mjs`, 2026-12-24] 36/36 passed (Node `v24.22.1`, `1246.35 ms`), covering shared routing, authority regressions, local SSH loopback, and Tauri JS simulation.
+- [VERIFIED: `node trials/tauri/preview.mjs` and `receiver-tests.exe`, 2026-12-24] Offline preview generated (`routing-1`); 4/4 standalone Rust receiver tests passed.
+- [VERIFIED: `trials/kotlin/trial.ps1 -Task test`, `-Task apk`, and `-Task lab`, 2026-12-24] 13/13 JVM test assertions passed; offline debug APK (`local.mythen.trial.kotlinapp`, zero permissions) and USB loopback lab APK (`local.mythen.trial.loopback`, `INTERNET` only) built, aligned, and verified v2/v3 (Kotlin `2.4.0-release-281`, OpenJDK `25.0.4`).
+- [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Owner directed physical-phone USB ADB testing only (no emulator). Offline Kotlin APK: cold launch `977 ms`, `TOTAL PSS: 91322 KB`, `PASS · routing-1`, `PASS · Android Keystore`, `EN`/`ID` toggle preserved `B1` and `draft-b1`, `Simulate A2 alert` and `Review paste` -> `Cancel` kept `B1` selected, zero `logcat` errors. USB loopback SSH lab (`adb -d reverse`): cold launch `667 ms`, `TOTAL PSS: 87522 KB`, `A1` (`alpha`, `/lab/project-a`) and `B1` (`bravo`, `/lab/project-b`) connected with pinned keys and isolated transcripts, zero `logcat` errors, reverse forwards and fixture torn down.
+- `.gitignore` now ignores both `/trials/flutter/` and `/bridge/`.
+- [UNTESTED] Remaining physical-phone NFR checks (TalkBack, 200% text scaling, p95 latency, battery, endurance, process death), Tauri 2 Android APK/WebView recreation, and live VPS/provider routes remain open. All 60 matrix rows remain PLANNED with no production stack selected.

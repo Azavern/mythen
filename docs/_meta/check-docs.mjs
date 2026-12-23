@@ -23,7 +23,18 @@ let localLinks = 0;
 const external = new Set();
 for (const [name, source] of docs) {
   const body = source.replace(/^~~~[\s\S]*?^~~~\s*$/gm, "").replace(/^\x60{3}[\s\S]*?^\x60{3}\s*$/gm, "");
-  check(body.startsWith("# ") && (body.match(/^# /gm) || []).length === 1, name + " needs one title");
+  if (name.startsWith("docs/changelog/unreleased/")) {
+    const fragment = /^---\n([\s\S]+?)\n---\n([\s\S]+)$/.exec(source);
+    const metadata = fragment?.[1] ?? "";
+    const summary = fragment?.[2].trim() ?? "";
+    const type = /^type:\s*(added|changed|deprecated|removed|fixed|security)$/m.exec(metadata)?.[1];
+    check(type && name.startsWith("docs/changelog/unreleased/" + type + "-") &&
+      /^date: \d{4}-\d{2}-\d{2}$/m.test(metadata) && /^breaking: (true|false)$/m.test(metadata) &&
+      /^refs: \[.*\]$/m.test(metadata), name + " needs fragment metadata matching the changelog guide");
+    check(summary && summary.split("\n").length <= 5, name + " needs a short change summary");
+  } else {
+    check(body.startsWith("# ") && (body.match(/^# /gm) || []).length === 1, name + " needs one title");
+  }
   check(((source.match(/^\x60{3}/gm) || []).length % 2) === 0, name + " has unclosed code");
   let width;
   for (const [index, line] of body.split("\n").entries()) {

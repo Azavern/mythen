@@ -2,7 +2,8 @@
 
 Create one record per authorized milestone from [the template](_template.md). Name it `phase-NN-slug.md`. Record what the code and dated commands show, including failures. Keep a phase near 300 lines and split by topic when needed. Add a row here and link its evidence from the [matrix](../traceability.md).
 
-No implementation phase has started. The [implementation sequence](../planning/ROADMAP.md) links to the proposed work for each phase. Begin with the [offline routing experiment](../planning/phases/01-trial.md) once implementation is authorized. Add entries here only for work actually performed.
+Phase 01 (Android feasibility trial) is in progress with offline and loopback verification recorded; physical-device and Tauri Android checks remain open. All 60 requirements in the [matrix](../traceability.md) remain `PLANNED` until Phase 02 onward. Add entries here only for work actually performed.
 
 | Number | Name | Status | Planning version | Record |
 | --- | --- | --- | --- | --- |
+| 01 | Android feasibility trial | Partial | Roadmap 0.2, Blueprint 0.9 | [phase-01-trial.md](phase-01-trial.md) |

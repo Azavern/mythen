@@ -1,2 +1,5 @@
 # Local experiment excluded by the product owner. Preserve it outside version control.
 /trials/flutter/
+
+# Local agent-to-agent coordination mailbox. Never track or commit.
+/bridge/
