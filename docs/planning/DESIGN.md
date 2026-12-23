@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.8 | 2026-12-23 | Pending owner review against [blueprint 0.8](BLUEPRINT.md) | Product owner |
+| 0.8 | 2026-12-23 | Approved at revision `5271fce` against [blueprint 0.8](BLUEPRINT.md) | Product owner |
 
 ## 1. Principles and tone
 

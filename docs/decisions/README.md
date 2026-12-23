@@ -1,6 +1,6 @@
 # Decision records
 
-Capture one settled choice per file. Acceptance covers only the choice in section 3. The planning package remains a draft. Link a record from affected documents. Keep open alternatives in [discovery](../_meta/DISCOVERY.md) until resolved.
+Capture one settled choice per file. Acceptance covers only the choice in section 3. Check the [current checkpoint](../_meta/STATUS.md) for separate document and phase approvals. Link a record from affected documents. Keep open alternatives in [discovery](../_meta/DISCOVERY.md) until resolved.
 
 ## 1. Index
 

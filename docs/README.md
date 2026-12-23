@@ -1,6 +1,6 @@
 # Mythen documentation
 
-The owner approved the [discovery scope](_meta/DISCOVERY.md), the [Gate 2 plan](_meta/PLAN.md), [product requirements 0.8](planning/PRD.md) and [architecture blueprint 0.8](planning/BLUEPRINT.md). Security, design and engineering guidelines are under review. Read the [current checkpoint](_meta/STATUS.md) to resume work. No implementation or release has been verified.
+The owner approved the [discovery scope](_meta/DISCOVERY.md), [Gate 2 plan](_meta/PLAN.md) and all five planning documents below. The [agent instructions](../AGENTS.md) are under review. Read the [current checkpoint](_meta/STATUS.md) for the approved revisions and next decision. No implementation or release has been verified.
 
 ## 1. Find a document
 

@@ -1,10 +1,10 @@
 # Mythen working state
 
-Updated 2026-12-23 · PRD and blueprint 0.8 approved · Document reviews 3A, 3B and 3C
+Updated 2026-12-23 · Five planning documents approved · Agent instructions under review
 
 ## 1. Resume here
 
-On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d`, [the Gate 2 plan](PLAN.md) at `09fe9ae`, [PRD 0.8](../planning/PRD.md) at `e79d0f2` and [blueprint 0.8](../planning/BLUEPRINT.md) at `f3eac64`. All three drafts under review use this baseline. Read [the map](../README.md) and [the matrix](../traceability.md) before editing.
+On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d`, [the Gate 2 plan](PLAN.md) at `09fe9ae`, [PRD 0.8](../planning/PRD.md) at `e79d0f2` and [blueprint 0.8](../planning/BLUEPRINT.md) at `f3eac64`. The owner then approved [security 0.8](../planning/SECURITY.md), [design 0.8](../planning/DESIGN.md) and [engineering guidelines 0.2](../planning/GUIDELINES.md) at `5271fce`. Read [the map](../README.md) and [the matrix](../traceability.md) before editing.
 
 ## 2. Owner decisions
 
@@ -28,6 +28,14 @@ On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d`, [the Ga
 
 The working repository is [Azavern/mythen](https://github.com/Azavern/mythen). PRD 0.8 covers 43 personal Android features, 10 quality targets and seven later features. There is no application build, release or license file yet.
 
-**Next decisions.** [Security 0.8](../planning/SECURITY.md), [design 0.8](../planning/DESIGN.md) and [engineering guidelines 0.2](../planning/GUIDELINES.md) each await owner review. Preserve any partial approval. After all three, reconcile findings and review the root agent instructions before the consistency audit. No implementation phase is authorized.
+**Next decision.** Review [AGENTS.md](../../AGENTS.md). After owner acceptance, conduct the consistency audit in plan section 4.2 and report any gaps before Gate 3. No implementation phase is authorized.
 
-[VERIFIED: `node docs/_meta/check-docs.mjs`, 2026-12-23] Checked 37 Markdown files, 308 local links, 60 primary mappings, 68 supporting references, 21 controls and 16 screens. Six in-memory faults were detected. An initial sample removed one of two valid threat references, so the missing-link trial was repeated on a sole reference. Separate checks covered 30 external references in these drafts, 27 navigation edges and 16 color pairs. Diagram rendering, device behavior, live integrations and private report delivery remain [UNTESTED].
+**Agent guide walkthroughs.** These are document checks only. No change request, security incident, fragment or phase was created.
+
+| Example | Expected handling |
+| --- | --- |
+| FR-013 · Quick tabs | SESSION, UI-06, SEC-004. Keep focus and drafts isolated. An in-scope implementation needs an added fragment and phase evidence |
+| FR-007 · Host identity mismatch | LINK, UI-03, SEC-002. Stop before authentication. A future defect correction needs a zero-credential regression test and coordinated security fragment |
+| FR-049 · Proposed approval from Telegram | NOTIFY, UI-11, SEC-012. Preserve the prohibition. Route any proposed change through owner and security review before revising the baseline |
+
+[VERIFIED: `node docs/_meta/check-docs.mjs`, 2026-12-23] Checked 37 Markdown files, 307 local links, 60 primary mappings, 68 supporting references, 21 controls and 16 screens. The guide's five commands match Guidelines section 9.1. Application and live service behavior remain [UNTESTED].
