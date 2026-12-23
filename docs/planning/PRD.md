@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.8 | 2026-12-23 | Pending owner review | Product owner |
+| 0.8 | 2026-12-23 | Approved at revision `e79d0f2` | Product owner |
 
 ## 1. Executive summary
 
@@ -10,7 +10,7 @@ A developer away from their desk can open an Android phone, identify the right s
 
 The application is free with voluntary donations. A user may separately pay for a VPS, connectivity, provider account or API use. A subscription for one tool does not establish permission to use a different service. See [DEC-001](../decisions/DEC-001-infrastructure.md) and [DEC-007](../decisions/DEC-007-access.md).
 
-**How to review this draft.** The [approved plan](../_meta/PLAN.md) covers 43 personal features, ten quality requirements and seven later features. Section 6 gives a primary check for each feature. Sections 5, 7 and 8 supply prerequisites, measurements and additional cases. The [matrix](../traceability.md) tracks delivery. All proposed cases are [UNTESTED].
+**How to use this baseline.** The [approved plan](../_meta/PLAN.md) covers 43 personal features, ten quality requirements and seven later features. Section 6 gives a primary check for each feature. Sections 5, 7 and 8 supply prerequisites, measurements and additional cases. The [matrix](../traceability.md) tracks delivery. All proposed cases are [UNTESTED].
 
 ## 2. Background and problem
 
@@ -313,7 +313,7 @@ The [approved plan](../_meta/PLAN.md) governs document review. These milestones 
 
 ## 12. Open questions
 
-The following items remain open even if this requirements draft is accepted. See the [discovery register](../_meta/DISCOVERY.md) for the wider list.
+The following items remain open after approval of the requirements. See the [discovery register](../_meta/DISCOVERY.md) for the wider list.
 
 | Open item | Working proposal | Who resolves it and when |
 | --- | --- | --- |

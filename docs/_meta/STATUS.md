@@ -1,10 +1,10 @@
 # Mythen working state
 
-Updated 2026-12-23 · Gates 1 and 2 approved · Product requirements review
+Updated 2026-12-23 · PRD 0.8 approved · Blueprint 0.8 pending owner review
 
 ## 1. Resume here
 
-On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d` and [the Gate 2 plan](PLAN.md) at `09fe9ae`. The [PRD](../planning/PRD.md) is the first document under review. Read [the map](../README.md) and [the matrix](../traceability.md) before editing. Keep the English files current during the Indonesian interview.
+On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d`, [the Gate 2 plan](PLAN.md) at `09fe9ae` and [PRD 0.8](../planning/PRD.md) at `e79d0f2`. Review the [blueprint](../planning/BLUEPRINT.md) against that baseline. Read [the map](../README.md) and [the matrix](../traceability.md) before editing. Keep the English files current during the Indonesian interview.
 
 ## 2. Owner decisions
 
@@ -26,8 +26,8 @@ On 2026-12-23 the owner approved [discovery](DISCOVERY.md) at `1c2cc7d` and [the
 
 ## 4. Evidence and next action
 
-The working repository is [Azavern/mythen](https://github.com/Azavern/mythen). The plan covers 43 personal Android features, 10 quality targets and seven later features. No individual draft has passed its own review. There is no application build, release or license file yet.
+The working repository is [Azavern/mythen](https://github.com/Azavern/mythen). PRD 0.8 covers 43 personal Android features, 10 quality targets and seven later features. There is no application build, release or license file yet.
 
-**Next decision.** Review PRD 0.8. Sections 5.1 and 8.2 through 8.5 address the six cases in plan section 3.3. The proposed measurements, defaults and compatibility questions remain open in PRD section 12. After owner approval, review the blueprint, starting with personal SSH and agent control capabilities. No implementation phase is authorized.
+**Next decision.** Review blueprint 0.8 against PRD sections 5 through 8. Kotlin and Codex App Server are proposed first trials only. After approval use blueprint section 11.1 for security, design and engineering reviews against the same revision. No implementation phase is authorized.
 
-[VERIFIED: `node docs/_meta/check-docs.mjs`, 2026-12-23] Checked 37 Markdown files, 274 local links, 60 primary mappings and 68 supporting section references. Four in-memory negative cases detected an invalid section, duplicate section, wrong ID and incomplete scenario. A separate comparison with `09fe9ae` found no changed priorities, primary assignments or delivery states. All six external PRD references were consulted separately. Application behavior remains [UNTESTED].
+[VERIFIED: `node docs/_meta/check-docs.mjs`, 2026-12-23] Checked 37 Markdown files, 294 local links, 60 primary mappings and 68 supporting section references. The matrix is unchanged from `e79d0f2`. Separately consulted all 42 external blueprint references and checked five JSON examples for matching identities and five Mermaid blocks for structural consistency. No local Mermaid renderer was available. Visual rendering, device behavior and live integrations remain [UNTESTED].
