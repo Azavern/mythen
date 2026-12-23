@@ -60,6 +60,14 @@ for (const row of get("planning/PRD").split("\n").filter(line => /^\| N?FR-/.tes
 const screens = ids("planning/DESIGN", /^\| (UI-\d{2}) \|/gm);
 const controls = ids("planning/SECURITY", /^\| (SEC-\d{3}) \|/gm);
 const components = ids("planning/BLUEPRINT", /^\| ([A-Z]{3,}) \|/gm);
+const decisions = ids("decisions/README", /^\| \[(DEC-\d{3})\]/gm);
+const risks = ids("planning/PRD", /^\| (RISK-\d{3}) \|/gm);
+const known = new Set([...needs, ...screens, ...controls, ...decisions, ...risks]);
+for (const [name, source] of docs) {
+  for (const [ref] of source.matchAll(/\b(?:N?FR-\d{3}|UI-\d{2}|SEC-\d{3}|DEC-\d{3}|RISK-\d{3})\b/g)) {
+    check(known.has(ref), name + " references unknown " + ref);
+  }
+}
 
 // These checks cover the review tables, not just the primary matrix assignments.
 function rowsInSection(name, heading) {
@@ -102,10 +110,12 @@ for (const line of design.split("\n").filter(line => /^\| UI-\d{2} \|/.test(line
 }
 
 const seen = new Set();
-const used = new Set();
+const reverse = new Map([...components, ...screens, ...controls].map(key => [key, []]));
 let testReferences = 0;
 for (const row of get("traceability").split("\n").filter(line => /^\| (?:NFR|FR)-/.test(line))) {
-  const [id, title, component, screen, control, test, phase, status] = row.split("|").slice(1, -1).map(value => value.trim());
+  const fields = row.split("|").slice(1, -1).map(value => value.trim());
+  const [id, title, component, screen, control, test, phase, status] = fields;
+  check(fields.length === 8, id + " needs eight matrix fields");
   check(needs.has(id) && !seen.has(id), "Unknown or repeated " + id);
   seen.add(id);
   const [family, scenario, references, ...unexpected] = (test ?? "").split(" · ");
@@ -116,26 +126,42 @@ for (const row of get("traceability").split("\n").filter(line => /^\| (?:NFR|FR)
     check(sections.has(section), id + " missing PRD section " + section);
     testReferences++;
   }
-  for (const [key, catalog] of [[component, components], [screen, screens], [control, controls]]) {
-    check(catalog.has(key), id + " invalid reference " + key);
-    used.add(key);
+  for (const [field, catalog] of [[component, components], [screen, screens], [control, controls]]) {
+    const keys = field?.split(", ") ?? [];
+    check(keys.length && new Set(keys).size === keys.length, id + " needs distinct targets in " + field);
+    for (const key of keys) {
+      check(catalog.has(key), id + " invalid reference " + key);
+      if (catalog.has(key)) reverse.get(key).push(id);
+    }
   }
   check(["PLANNED", "IMPLEMENTED", "VERIFIED", "DEFERRED", "DROPPED"].includes(status), id + " invalid status");
   if (["IMPLEMENTED", "VERIFIED"].includes(status)) check(phase, id + " missing phase");
 }
 for (const id of needs) check(seen.has(id), "Missing requirement " + id);
-for (const id of [...components, ...screens, ...controls]) check(used.has(id), "Unused " + id);
-for (const file of docs.keys()) {
-  if (/^docs\/decisions\/DEC-/.test(file)) {
-    check(get("decisions/README").includes("(" + file.split("/").pop() + ")"), "Missing decision index entry " + file);
-  }
+for (const [key, requirements] of reverse) check(requirements.length, "Unused " + key);
+for (const [file, source] of docs) {
+  if (!file.startsWith("docs/decisions/DEC-")) continue;
+  const filename = file.split("/").pop();
+  const id = filename.split("-").slice(0, 2).join("-");
+  check(source.startsWith("# " + id + " "), "Mismatched decision title " + file);
+  check(get("decisions/README").includes("[" + id + "](" + filename + ")"), "Missing decision index entry " + file);
+}
+function countLinks(catalog) {
+  let count = 0;
+  for (const key of catalog) count += reverse.get(key).length;
+  return count;
 }
 const total = { markdown: docs.size, localLinks, externalUrlsNotTested: external.size,
-  requirements: needs.size, testReferences, screens: screens.size, controls: controls.size, components: components.size };
+  decisions: decisions.size, risks: risks.size,
+  requirements: needs.size, testReferences, screens: screens.size, controls: controls.size, components: components.size,
+  componentLinks: countLinks(components), screenLinks: countLinks(screens), controlLinks: countLinks(controls) };
 console.log(JSON.stringify(total));
 if (errors.length) {
   for (const message of errors) console.error(message);
   process.exitCode = 1;
 } else {
-  console.log("Documentation structure and primary mappings passed.");
+  console.log("Documentation structure passed. All matrix references resolve in both directions.");
+  if (process.argv.includes("--reverse")) {
+    for (const [key, requirements] of reverse) console.log(key + " -> " + requirements.join(", "));
+  }
 }

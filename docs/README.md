@@ -1,12 +1,13 @@
 # Mythen documentation
 
-The owner approved the [discovery scope](_meta/DISCOVERY.md), [Gate 2 plan](_meta/PLAN.md) and all five planning documents below. The [agent instructions](../AGENTS.md) are under review. Read the [current checkpoint](_meta/STATUS.md) for the approved revisions and next decision. No implementation or release has been verified.
+The owner approved the [discovery scope](_meta/DISCOVERY.md), [Gate 2 plan](_meta/PLAN.md), all five planning documents and [agent instructions](../AGENTS.md). Read the [current checkpoint](_meta/STATUS.md) for the approved revisions and next decision. No implementation or release has been verified.
 
 ## 1. Find a document
 
 | I want to | Read |
 | --- | --- |
 | Review the order, dependencies and remaining decisions | [Technical documentation plan](_meta/PLAN.md) |
+| Review the Gate 3 findings, open assumptions and proposed next step | [Consistency audit](_meta/audits/2026-12-23-consistency.md) and [audit index](_meta/audits/README.md) |
 | Understand the product, audiences and success criteria | [Product requirements](planning/PRD.md) |
 | Understand the architecture and failure paths | [Blueprint](planning/BLUEPRINT.md) |
 | Review the screens, onboarding and accessibility | [Design](planning/DESIGN.md) |
@@ -43,10 +44,19 @@ Research notes preserve examples, external sources and alternatives. Check movin
 
 Read the matching FR or NFR row in the PRD, then follow the matrix to the component, UI and security rule. The acceptance case is the expected observable outcome. A phase record supplies proof only after the named command or device test has actually run.
 
+The first entry in each of the three mapping columns is the primary reference. Read the remaining entries together for dependencies. For example, FR-015 needs the prior controller, a verified host, a surviving process and a fresh lock check. A transcript or a matching session label cannot establish those conditions.
+
 [ASSUMPTION] marks a working proposal. [UNDECIDED] identifies a choice. [NEEDS VERIFICATION] flags an external condition. [UNTESTED] means evidence is missing. A verified claim must include the check, date and observed result.
 
 ## 5. Check the documentation
 
-From the project root, run `node docs/_meta/check-docs.mjs` with a recent Node.js installation. It checks local Markdown targets, table shape, decision index entries, the Given/When/Then format and matrix references to requirements, supporting PRD sections, components, screens and controls.
+From the project root with a recent Node.js installation, run either command. The second prints one line per component, screen and control with every matching requirement. For example, look up SEC-020 before changing session recovery.
+
+```powershell
+node docs/_meta/check-docs.mjs
+node docs/_meta/check-docs.mjs --reverse
+```
+
+Both commands check local Markdown file targets, table shape, decision records, recognized ID references, the Given/When/Then format and matrix references to requirements, supporting PRD sections, components, screens and controls. The checker rejects duplicate targets within a cell and unused catalog entries. The matrix remains the single source of the reverse lookup.
 
 The checker also looks for each control in the threat and enforcement tables, verifies its owner and checks for a navigation node, both sample labels and a walkthrough per screen. It runs offline. It does not validate external websites, render diagrams, assess translation quality or test an app.

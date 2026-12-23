@@ -2,7 +2,7 @@
 
 Mythen is a planned Android app for controlling AI tools on servers you choose. Open multiple terminals, supervise an existing agent or chat with a model. Bring your own VPS and provider access, or run a compatible model on your machine. Mythen supplies no hosted service.
 
-**Project stage** · The owner approved the five [planning documents](docs/README.md). The [agent instructions](AGENTS.md) are under review. There is no installable app yet.
+**Project stage** · The owner approved the five [planning documents](docs/README.md) and the [agent instructions](AGENTS.md). The [consistency audit](docs/_meta/audits/2026-12-23-consistency.md) is ready for owner review at Gate 3. There is no installable app yet.
 
 [Read the documentation](docs/README.md) · [Review the Gate 2 plan](docs/_meta/PLAN.md) · [See approved discovery scope](docs/_meta/DISCOVERY.md) · [Current status](docs/_meta/STATUS.md)
 
