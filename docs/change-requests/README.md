@@ -36,3 +36,4 @@ Use the headings in the example for each request. Aim for at most 100 lines.
 
 | ID | Title | Status | Record |
 | --- | --- | --- | --- |
+| CR-001 | Exclude Flutter and Dart from candidate shortlist | Accepted | [CR-001](CR-001-exclude-flutter-from-shortlist.md) |

@@ -10,7 +10,7 @@
 
 ## 1. Smallest first change
 
-Start with a reproducible failing case for a misdirected paste, using no accounts, Android build, model, network or package install. The first proposed change is a portable set of fixtures in `tests/fixtures/` and a thin offline runner. Keep the fixtures independent of UI frameworks and usable by all three candidates. A local Node runner is an option on the current PC. It would be test tooling only.
+Start with a reproducible failing case for a misdirected paste, using no accounts, Android build, model, network or package install. The first proposed change is a portable set of fixtures in `tests/fixtures/` and a thin offline runner. Keep the fixtures independent of UI frameworks and usable by both candidates. A local Node runner is an option on the current PC. It would be test tooling only.
 
 1. Define synthetic identities, receiver journals, a deterministic clock and an explicit list of expected effects. Derive the examples from [Blueprint sections 4–7](../BLUEPRINT.md) and [Guidelines section 6.1](../GUIDELINES.md#61-common-fixtures-for-all-client-candidates). Keep fixture generation deterministic and log the fixture revision.
 2. On host A start terminal A1 named Build and agent A2. On host B start terminal B1 also named Build. Distinguish address, account, workspace, session, remote instance, host lifetime and controller generation. Give each action its own ID and each screen its own draft.
@@ -28,20 +28,19 @@ Read-only inventory on Windows, 23 December 2026. Recheck before building. These
 | Git 2.53.0.windows.2, Node.js v24.22.1 and SSH discoverable | Run the repository checks. Keep project code and synthetic data separate from personal credentials. |
 | Android Studio, bundled Java and Java compiler present. Its runtime release file reports 25.0.4. Java and its compiler were absent from PATH | Check the selected build plugin and wrapper against the available runtime before choosing a JDK. Prefer a project-specific configuration. |
 | ADB available. Standard SDK folders include platforms 35, 36, 36.1 and 37.0 and multiple build tools | Check actual SDK packages, phone availability and compatible build tools. The folder inventory establishes no minimum OS. Keep device serials private. |
-| No SDK command tools, NDK or CMake at the default location. No Rust, Cargo, Flutter or Dart on PATH | Inspect alternative configured locations before proposing additions. Record prerequisites, license review, size and setup effort for each candidate. |
+| No SDK command tools, NDK or CMake at the default location. No Rust or Cargo on PATH (Flutter and Dart were also absent and are excluded per [DEC-014](../../decisions/DEC-014-exclude-flutter.md)) | Inspect alternative configured locations before proposing additions. Record prerequisites, license review, size and setup effort for each candidate. |
 | Docker and WSL commands discoverable | Verify a usable isolated runtime before relying on it. If unavailable, continue with in-memory tests. A local simulation leaves SSH and device evidence open. |
 
 Reproduce discovery with `Get-Command` for executables, `Test-Path` for the IDE and SDK, and `Get-ChildItem` for SDK package folders. Avoid machine paths in evidence. No device was queried, no runtime started and no build validated in this inventory.
 
 ## 3. Compare candidates with the same receiver
 
-Use the [candidate table](../BLUEPRINT.md#31-android-shortlist) as a shortlist. Build only enough UI to verify host trust, lock, session selection, Terminal input, one structured Agent request and a consent preview. Reuse the same fixture outputs, expected decisions and workloads. Start with Kotlin to measure the native baseline, then try Tauri and Flutter. Keep each prototype replaceable.
+Use the [candidate table](../BLUEPRINT.md#31-android-shortlist) as a shortlist. Build only enough UI to verify host trust, lock, session selection, Terminal input, one structured Agent request and a consent preview. Reuse the same fixture outputs, expected decisions and workloads. Start with Kotlin to measure the native baseline, then compare Tauri. Flutter and Dart are excluded under [DEC-014](../../decisions/DEC-014-exclude-flutter.md) and [CR-001](../../change-requests/CR-001-exclude-flutter-from-shortlist.md). Keep each prototype replaceable.
 
 | Candidate | Vertical slice | Specific uncertainty to resolve |
 | --- | --- | --- |
 | Android Kotlin | Native UI, one terminal renderer, SSH adapter, protected key operation | IME composition, accessible selection and copy, key compatibility, renderer license. Try the isolated web renderer if the native option is blocked. |
 | Tauri and Rust | Local terminal document, narrow message bridge, Rust routing and SSH | Can ordered output, isolation from terminal data, input focus and recovery survive WebView recreation? |
-| Flutter and Dart | Terminal widget, SSH adapter and platform key bridge | Do text selection, explicit host trust, key operations and lifecycle behavior pass the identical conditions? |
 
 For each candidate, record pinned versions, source, licensing and dependency concerns. Use the same device, keyboard, input texts, geometry, build mode, host state and network. Start with simulated events, then two isolated test SSH endpoints with separate identities. Exercise UI-03 through UI-07 and UI-10 in both languages. Keep test-only surfaces separate from a distributable build. Do not route live credentials or install anything on a personal VPS.
 

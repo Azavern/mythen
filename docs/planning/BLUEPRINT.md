@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.8 | 2026-12-23 | Approved at revision `f3eac64` against [PRD 0.8](PRD.md) | Product owner |
+| 0.9 | 2026-12-24 | Revised by [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md) from approved 0.8 (`f3eac64`) against [PRD 0.8](PRD.md) | Product owner |
 
 ## 1. System boundaries
 
@@ -61,11 +61,10 @@ The diagram shows available paths. Select exactly one execution route for an ope
 | --- | --- | --- | --- |
 | Native Android | Compare an audited native terminal component with an isolated web terminal. Evaluate [SSHJ](https://github.com/hierynomus/sshj) for Android compatibility and protected signing | [Android Studio and SDK](https://developer.android.com/studio/install). Confirm IME composition, accessibility, key algorithms, packaging and Android support for all dependencies | Reuse contracts, fixtures and potentially JVM logic. Budget for a desktop terminal and local process adapter |
 | Tauri 2 and Rust | [xterm.js](https://github.com/xtermjs/xterm.js) in a local WebView with [channels](https://v2.tauri.app/develop/calling-frontend/) for ordered output and [russh](https://github.com/Eugeny/russh) for SSH | [Android and Windows toolchains](https://v2.tauri.app/start/prerequisites/), Rust targets and native mobile integration. Test touch selection, output backpressure and [bridge isolation](https://developer.android.com/privacy-and-security/risks/insecure-webview-native-bridges) | Potentially reuse UI and Rust routing. Retest WebView2, keyboard behavior and Windows process controls |
-| Flutter and Dart | [xterm](https://pub.dev/packages/xterm) widget with [dartssh2](https://pub.dev/packages/dartssh2) and a platform bridge for protected keys | Flutter plus Android SDK. Measure text composition, selection and maintenance work. Provide an explicit host-key verifier on every connection | [Flutter desktop](https://docs.flutter.dev/platform-integration/desktop) can share widgets. Retest terminal shortcuts, native plugins and local processes |
 
-**Dependency review.** The [Termux view](https://github.com/termux/termux-app/blob/master/terminal-view/src/main/java/com/termux/view/TerminalView.java) is a behavioral reference. Review [file and repository licenses](https://github.com/termux/termux-app/blob/master/LICENSE.md) before adopting any code. Upstream labels identify SSHJ and russh as Apache-2.0 and xterm.js, Flutter xterm and [dartssh2](https://pub.dev/packages/dartssh2/license) as MIT. The Flutter terminal package listed version 4.0.0 as published two years before this review. Check recent fixes, supported SDKs and available maintainers before relying on it.
+**Dependency review.** The [Termux view](https://github.com/termux/termux-app/blob/master/terminal-view/src/main/java/com/termux/view/TerminalView.java) is a behavioral reference. Review [file and repository licenses](https://github.com/termux/termux-app/blob/master/LICENSE.md) before adopting any code. Upstream labels identify SSHJ and russh as Apache-2.0 and xterm.js as MIT. Flutter and Dart are excluded from the candidate shortlist under [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md).
 
-The dartssh2 documentation describes an accept-all default when host verification is omitted. Reject any configuration that permits this. For every candidate record exact versions, release dates, unresolved advisories, native dependencies, license notices and replacement cost. [NEEDS VERIFICATION] Compatibility with [DEC-006](../decisions/DEC-006-governance.md) and maintenance viability require review of the actual locked dependency set.
+For every candidate record exact versions, release dates, unresolved advisories, native dependencies, license notices and replacement cost. [NEEDS VERIFICATION] Compatibility with [DEC-006](../decisions/DEC-006-governance.md) and maintenance viability require review of the actual locked dependency set.
 
 ### 3.2 Transport and service choices
 
@@ -578,6 +577,7 @@ Only documentation is in scope for this draft. Revisit module boundaries after t
 | 0.6 | 2026-12-23 | Defined capability selection, reattachment and stopping for persistent and temporary sessions. |
 | 0.7 | 2026-12-23 | Separated local activity from VPS delivery and documented notification failures. |
 | 0.8 | 2026-12-23 | Aligned the proposal with PRD 0.8. Compared client and host options, defined ownership, data and provider contracts, corrected Terminal fallback and specified failure, migration and qualification tests. |
+| 0.9 | 2026-12-24 | Excluded Flutter and Dart from the Android shortlist per [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md). |
 
 ## 14. References
 

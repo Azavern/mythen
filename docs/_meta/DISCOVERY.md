@@ -24,7 +24,7 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 | C · Continuity | [DEC-012](../decisions/DEC-012-session-persistence.md). Prefer persistent Terminal and Agent sessions where supported. Allow temporary sessions. | FINAL |
 | C · Availability | No service SLA from Mythen. Measure host recovery, application state and remote process loss independently. Formal recovery objectives remain open. | OPEN |
 | D · Connectivity | [DEC-001](../decisions/DEC-001-infrastructure.md). Ubuntu and Debian guided, other Linux manual. | FINAL |
-| D · Platform choices | Compare Tauri, Flutter and native implementations on the same device. Exact versions, data store and CI environment are pending. | OPEN |
+| D · Platform choices | Compare native Kotlin as reference and Tauri on the same device. Flutter and Dart are excluded under [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md). Exact versions, data store and CI environment are pending. | OPEN |
 | E · Safety | Key-first login with password support, default configurable lock, stepwise consent and private history with opt-in sharing. | FINAL |
 | E · History | [DEC-008](../decisions/DEC-008-chat-history.md). Mythen Chat history defaults to the selected VPS. Users can select the current device or temporary mode. | FINAL |
 | E · Personal retention | [DEC-009](../decisions/DEC-009-personal-retention.md). Users may enable a time limit, a storage limit, both or neither. | FINAL |
@@ -59,7 +59,7 @@ Publication fees and channels are explicitly deferred until release planning. Se
 
 ## 3. Handoff to technical planning
 
-Use the [technical documentation plan](PLAN.md) for the proposed sequence, responsibilities, risk checks and owner reviews. The [decision index](../decisions/README.md) holds the 13 individual choices that informed discovery. The [matrix](../traceability.md) owns requirement delivery status. Gate 1 did not change any delivery status.
+Use the [technical documentation plan](PLAN.md) for the proposed sequence, responsibilities, risk checks and owner reviews. The [decision index](../decisions/README.md) holds the 13 individual choices that informed discovery. A later owner decision ([DEC-014](../decisions/DEC-014-exclude-flutter.md)) excluded Flutter and Dart under [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md). The [matrix](../traceability.md) owns requirement delivery status. Gate 1 did not change any delivery status.
 
 ## 4. Research map
 

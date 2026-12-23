@@ -1,6 +1,6 @@
 # Android stability, Windows desktop and iOS support
 
-[Documentation](../README.md) · Discovery notes · 2026-12-23 · [UNTESTED] product behavior
+[Documentation](../README.md) · Discovery notes · Updated 2026-12-24 ([DEC-014](../decisions/DEC-014-exclude-flutter.md)) · [UNTESTED] product behavior
 
 Use the same tasks and device for every candidate. A development environment check does not establish platform support. See the [decision index](../decisions/README.md) for the scope of owner choices.
 
@@ -14,9 +14,9 @@ A Rust SSH client such as [russh](https://docs.rs/russh/latest/russh/struct.Chan
 
 Prototype xterm.js touch input and selection before committing. [An upstream issue](https://github.com/xtermjs/xterm.js/issues/5377) reports specific interaction problems. Verify the chosen version and both web views. Limit which native operations terminal content can reach.
 
-### Flutter and Dart
+### Excluded candidate: Flutter and Dart
 
-The [xterm package](https://pub.dev/packages/xterm) offers a Flutter terminal widget. [dartssh2](https://pub.dev/documentation/dartssh2/latest/dartssh2/SSHClient-class.html) exposes shell and host verification interfaces. Check release activity, keyboard composition, selection, bidirectional text, dependency maintenance and secure key integration. Budget for maintaining a fork if required.
+Flutter and Dart are permanently excluded from Mythen for both Phase 01 feasibility trials and production builds under [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md). Do not prototype, test, or evaluate Flutter or Dart dependencies for this project.
 
 ### Swift and Kotlin
 
@@ -24,7 +24,7 @@ Native interfaces give each platform direct control over the text input system, 
 
 ## Proposed comparison on identical tasks
 
-Start the comparison on the available Android phone. Use the same input and output sequence for Tauri and Flutter. Compare native Kotlin if the results point to a platform limitation. Record the phone model, OS, keyboard, web view where applicable, CLI version, network and build type. Repeat relevant checks on each additional platform before claiming support.
+Start the comparison on the available Android phone. Use native Kotlin as the reference baseline and compare Tauri 2 on the same input and output sequence. Flutter and Dart are excluded under [DEC-014](../decisions/DEC-014-exclude-flutter.md). Record the phone model, OS, keyboard, web view where applicable, CLI version, network and build type. Repeat relevant checks on each additional platform before claiming support.
 
 1. **Open two sessions.** Show host, workspace and a distinct name for each. Switch while output is streaming. Confirm that a pending paste and key modifiers cannot migrate between sessions.
 2. **Type on a small screen.** Compose accented text, emoji and non-Latin input. Test Ctrl+C, Ctrl+D, arrows, Esc, Tab, a hardware keyboard and a multiline paste. Keep the cursor visible as the keyboard appears.
@@ -97,7 +97,7 @@ Compare observed input latency, dropped bytes, memory growth, battery use, recon
 
 **Observed.** A read-only check found Android Studio, its bundled Java compiler, Android SDK platforms, build tools and ADB. Git, Node.js and npm are available from the shell. No software was installed, no phone was queried and no build was run.
 
-**Still to check.** The shell could not locate Rust, Cargo, Flutter or the SDK manager. The default Android SDK location did not contain the NDK or command-line tools directories. Check custom locations and the requirements of the selected stack before installing anything. Tool discovery alone does not establish build readiness.
+**Still to check.** The shell could not locate Rust, Cargo or the SDK manager (Flutter was also absent and is excluded under [DEC-014](../decisions/DEC-014-exclude-flutter.md)). The default Android SDK location did not contain the NDK or command-line tools directories. Check custom locations and the requirements of the selected stack before installing anything. Tool discovery alone does not establish build readiness.
 
 ### Proposed Android stability checks
 
@@ -122,7 +122,7 @@ Use an owner and two distinct test identities to run the [shared workspace check
 
 **Decision.** Provide both a remote VPS session and local execution on Windows. A desktop user can begin with a project on their own computer without SSH, a VPS purchase or a Mythen account. They supply the CLI, model or provider access and approve each guided setup step.
 
-**Feasibility.** [Tauri](https://v2.tauri.app/start/prerequisites/) documents Android and Windows development, including Rust, C++ build tools and WebView2 for Windows. [Flutter](https://docs.flutter.dev/platform-integration/desktop) supports native Windows apps and adding desktop targets to an existing project. Its [Windows setup](https://docs.flutter.dev/platform-integration/windows/setup) requires Visual Studio with the desktop C++ workload. Both remain candidates. Android behavior takes priority in the comparison.
+**Feasibility.** [Tauri](https://v2.tauri.app/start/prerequisites/) documents Android and Windows development, including Rust, C++ build tools and WebView2 for Windows. Native Windows desktop options can also be evaluated alongside Kotlin's Android baseline. Flutter and Dart are excluded under [DEC-014](../decisions/DEC-014-exclude-flutter.md). Android behavior takes priority in the comparison.
 
 **Proposed design.** Share rules for host identity, session state, provider capabilities, setup approvals and recovery. Keep secure storage, terminal input, lifecycle and window management specific to each platform. Validate shortcuts, text selection, resizing, multiple windows and packaging independently on Windows.
 

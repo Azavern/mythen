@@ -2,7 +2,7 @@
 
 | Version | Date | Review | Owner | Discovery baseline |
 | --- | --- | --- | --- | --- |
-| 0.1 | 2026-12-23 | Gate 2 approved | Product owner | [Gate 1 approved](DISCOVERY.md) at revision `1c2cc7d` |
+| 0.2 | 2026-12-24 | Gate 2 approved; revised by [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md) | Product owner | [Gate 1 approved](DISCOVERY.md) at revision `1c2cc7d` |
 
 ## 1. What Gate 2 decides
 
@@ -85,7 +85,7 @@ Trace FR-006, FR-014, FR-015, FR-016 and FR-045 through LINK, SESSION and AGENT 
 
 | Question | Proposed comparison | Who resolves it and when |
 | --- | --- | --- |
-| Which client stack fits the available Windows PC and Android phone? | Use native Kotlin as the reference. Compare Tauri with Rust and a web terminal, and Flutter with Dart, against the same input, selection, resizing, secure storage, lifecycle and accessibility cases. Record setup costs, dependency health, licensing and desktop reuse. | Engineering proposes a shortlist in the blueprint. Record a final decision only after comparable evidence. |
+| Which client stack fits the available Windows PC and Android phone? | Use native Kotlin as the reference and compare Tauri with Rust and a web terminal against the same input, selection, resizing, secure storage, lifecycle and accessibility cases. Flutter and Dart are excluded under [DEC-014](../decisions/DEC-014-exclude-flutter.md). Record setup costs, dependency health, licensing and desktop reuse. | Engineering proposes a shortlist in the blueprint. Record a final decision only after comparable evidence. |
 | What can work through personal SSH alone? | Separate plain terminals, a verified multiplexer, agent-native control, existing API clients and the optional helper. Record minimum privileges, dependencies and behavior when the user declines installation. | Architecture and security review before defining setup recipes. Verify later by supported host and tool version. |
 | Which server targets can be claimed? | Compare candidate Ubuntu LTS and Debian Stable images. Check machine architecture, login policy, storage, memory and model fit. Treat other Linux setups as manual. | Engineering publishes a proposed matrix before tests and a verified matrix only after actual trials. |
 | How should data survive interruption or replacement? | Trace each store, credential reference, active session, notification route and backup independently. Review retention defaults, archive conflicts, revocation and the recovery console. | The owner resolves data-loss trade-offs. Engineering evaluates candidate storage and backup libraries during technical review. |

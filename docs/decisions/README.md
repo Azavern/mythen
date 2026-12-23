@@ -19,6 +19,7 @@ Capture one settled choice per file. Acceptance covers only the choice in sectio
 | [DEC-011](DEC-011-selective-backup.md) | Let users choose what to back up and restore | Accepted | 2026-12-23 |
 | [DEC-012](DEC-012-session-persistence.md) | Prefer persistent Terminal and Agent sessions | Accepted | 2026-12-23 |
 | [DEC-013](DEC-013-notifications.md) | Use app notifications and optional Telegram | Accepted | 2026-12-23 |
+| [DEC-014](DEC-014-exclude-flutter.md) | Exclude Flutter and Dart from Mythen | Accepted | 2026-12-24 |
 
 ## 2. Template
 

@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.2 | 2026-12-23 | Approved at revision `5271fce` against [blueprint 0.8](BLUEPRINT.md) | Product owner |
+| 0.3 | 2026-12-24 | Revised by [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md) from approved 0.2 (`5271fce`) against [blueprint 0.9](BLUEPRINT.md) | Product owner |
 
 ## 1. Working agreement and definition of done
 
@@ -36,7 +36,7 @@ Use domain names from the [PRD](PRD.md). Pass a typed session identifier and con
 | --- | --- | --- |
 | Kotlin | SessionRef and verifyHostIdentity | Mutable global currentHost |
 | Rust | SessionRef and verify_host_identity | A string named data for unrelated identities |
-| TypeScript or Dart | SessionRef and verifyHostIdentity | An untyped payload or a tab label used as identity |
+| TypeScript | SessionRef and verifyHostIdentity | An untyped payload or a tab label used as identity |
 
 **Dependency direction.** Presentation code requests an operation from the session or setup layer. That layer validates the context and calls a narrow adapter. Adapters return typed observations and cannot rewrite selection or grant access. Only STORE changes Mythen history. Never let a save callback call inference. Keep host identity, controller generation, session ID and request ID distinct in types and test fixtures.
 
@@ -62,7 +62,8 @@ Use the native formatter and static analysis for the chosen language in local ch
 | --- | --- | --- |
 | Kotlin | Gradle wrapper, Android Lint, a Kotlin formatter and unit and instrumented test tasks | Exact JDK, SDK, wrapper and build variant. Distinguish host and device tasks |
 | Tauri | Rust formatting, Clippy, Rust tests and a pinned frontend formatter, type checker and tests | Exact Rust targets and frontend lockfile plus an Android bridge test |
-| Flutter | Dart formatting, analysis, widget tests and device integration tests | Exact SDK and plugin versions plus native bridge coverage |
+
+Flutter and Dart are excluded from the candidate shortlist under [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md).
 
 All application install, run, lint, test and build commands remain [UNDECIDED]. Verify each command in a clean workspace on Windows before publishing it. Record its working directory, expected exit status, generated files and any network or device requirement.
 
@@ -291,6 +292,7 @@ During discovery save each owner answer in the relevant draft and update the [ch
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Outlined contribution, review, testing and maintenance conventions. |
 | 0.2 | 2026-12-23 | Added role boundaries, local verification, shared fixtures, dependency and workflow review, agent skill locations, learning promotion and change records. |
+| 0.3 | 2026-12-24 | Removed Flutter and Dart from candidate naming and tooling tables per [DEC-014](../decisions/DEC-014-exclude-flutter.md) and [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md). |
 
 ## 17. References
 

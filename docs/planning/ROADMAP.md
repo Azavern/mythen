@@ -1,6 +1,6 @@
 # Mythen implementation plan
 
-Working proposal 0.1 · 23 December 2026 · [Current authority](../_meta/STATUS.md) · [Approved foundation](../_meta/audits/2026-12-23-consistency.md)
+Working proposal 0.2 · 24 December 2026 · Revised by [CR-001](../change-requests/CR-001-exclude-flutter-from-shortlist.md) · [Current authority](../_meta/STATUS.md) · [Approved foundation](../_meta/audits/2026-12-23-consistency.md)
 
 **Start with one failure that could damage real work.** Two terminals have the same name. A coding agent on one server requests permission while the user is typing on another. The connection drops immediately after a send. The first engineering task is to demonstrate that focus, input and consent stay with their original targets through recovery.
 
@@ -55,7 +55,7 @@ flowchart TD
 
 ## 2. Handoff between phases
 
-Use [PRD 0.8](PRD.md), [Blueprint 0.8](BLUEPRINT.md), [Security 0.8](SECURITY.md), [Design 0.8](DESIGN.md), [Guidelines 0.2](GUIDELINES.md) and [AGENTS.md](../../AGENTS.md) at the reviewed revisions in the audit. Recheck for approved revisions at each start. Each target inherits its complete matrix row, the named PRD sections, every denial case for the linked controls and the relevant two-language UI walkthroughs. Phase examples concentrate on the highest risks.
+Use [PRD 0.8](PRD.md), [Blueprint 0.9](BLUEPRINT.md), [Security 0.8](SECURITY.md), [Design 0.8](DESIGN.md), [Guidelines 0.3](GUIDELINES.md) and [AGENTS.md](../../AGENTS.md) at the reviewed revisions in the audit. Recheck for approved revisions at each start. Each target inherits its complete matrix row, the named PRD sections, every denial case for the linked controls and the relevant two-language UI walkthroughs. Phase examples concentrate on the highest risks.
 
 1. **Before work.** Read the checkpoint, proposal and [phase index](../implementation/README.md). Confirm implementation scope from the owner's instruction. Check prerequisite outputs, outstanding risks and the working tree. Start with a failing fixture or an observable baseline. A planning link does not authorize code or external access.
 2. **During work.** Pair each numbered work item with a focused change and a test. Record affected IDs. Cover success, refusal, loss of contact and recovery. Keep personal SSH usable without a helper. Use English and Indonesian from the first screen. Include keyboard, focus, text scaling, redaction and the app lock in every changed path.
@@ -69,7 +69,7 @@ The [release and maintenance plan](RELEASE.md) applies after each qualifying mil
 
 | Point | Engineering proposal or experiment | Decision rule and fallback |
 | --- | --- | --- |
-| 01 → 02 | Native Kotlin reference, Tauri and Flutter under one workload | Present comparable results, limitations and the recommended architecture to the owner before committing to the production stack. If none qualifies, repair or narrow the experiment. |
+| 01 → 02 | Native Kotlin reference and Tauri under one workload (Flutter excluded per [DEC-014](../decisions/DEC-014-exclude-flutter.md)) | Present comparable results, limitations and the recommended architecture to the owner before committing to the production stack. If none qualifies, repair or narrow the experiment. |
 | 02–03 | Test key operations and protected store bindings on the selected phone and OS range | Require key-first and password paths, explicit trust and loss recovery. Record supported bindings and OS limits. Block unsafe methods individually. |
 | 05–06 | Test official control protocols separately from terminal multiplexing | Expose capabilities only for a verified host, tool, version and account. Keep temporary and manual paths visible. No inferred approvals. |
 | 07–09 | Test transactional VPS writes, eligibility across clients, archive portability and conflicts | Preserve the VPS default and separate consent. Leave uncertain deletion disabled. Review any default affecting privacy, privilege or data loss before enabling it. |
