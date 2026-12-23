@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.1 | 2026-12-23 | Draft for review | Product owner |
+| 0.2 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Executive summary
 
@@ -42,6 +42,7 @@ A developer starts tests on host A, consults Chat on host B, then loses mobile c
 ## 5. Scope and exclusions
 
 - **Personal Android.** Terminal is the default for personal use. Agent uses verified interfaces. Chat has no tools. Guided paths cover the first connection through the first answer. See [DEC-003](../decisions/DEC-003-setup.md) and [DEC-004](../decisions/DEC-004-sessions.md).
+- **Chat history.** [DEC-008](../decisions/DEC-008-chat-history.md) defines the three storage choices. Device-only storage still sends the request through the selected VPS. Temporary mode does not erase independent provider, CLI or system records.
 - **Later scope.** Shared Android workspaces, Windows with remote and local targets and on-device Android inference follow [DEC-002](../decisions/DEC-002-rollout.md) and [DEC-005](../decisions/DEC-005-workspaces.md). iOS remains under review.
 - **Excluded.** Mythen supplies no infrastructure, model, bundled agent, shared consumer login, hosted relay or billing service. It cannot guarantee a third-party service, preserve a terminated process or purchase resources for the user.
 - **Candidate enhancements.** User-owned external notifications, other model runtimes and optional local history caches need separate review. The test workload is a minimum for evaluation, never a product cap.
@@ -86,6 +87,9 @@ MoSCoW priorities apply to the personal Android release. “Won’t in personal 
 | FR-032 | Won’t in personal release | Allow an author to share selected content with chosen recipients. | Given two recipients and one selected conversation, when the author chooses only the first recipient, then only that recipient gains the selected access. |
 | FR-033 | Won’t in personal release | Offer a choice of VPS or execution on the Windows PC. | Given a locally installed CLI and no VPS, when a user selects This PC, then the tool runs locally and any external model route is disclosed. |
 | FR-034 | Won’t in personal release | Support local Chat on a compatible phone in a later milestone. | Given a supported downloaded model with airplane mode on, when a user sends a local request, then the model answers without any remote request. |
+| FR-035 | Must | Default new Chat history to the selected VPS and offer device-only or temporary storage. | Given a fresh VPS profile, when the user starts Chat, then the VPS is selected and both alternatives are available before the first message. |
+| FR-036 | Must | Save Mythen conversation content only in the chosen location. | Given one unique message per mode, when the user ends the chats and restarts Mythen, then only the VPS message appears in the remote store, only the device message appears in the local store and neither store contains the temporary message. |
+| FR-037 | Must | Restrict history retrieval on a replacement device to retained VPS conversations available to the verified identity. | Given three chats in different modes, when the same authorized user connects from a fresh phone, then only the retained VPS chat is recoverable and no model request is repeated. |
 
 ## 7. Non-functional requirements
 
@@ -167,13 +171,14 @@ flowchart TD
 
 ## 12. Open questions
 
-See the [discovery register](../_meta/DISCOVERY.md) for history, recovery, target markets, platform support and release decisions. Ownership of an app workspace does not by itself establish permission to distribute a provider account.
+See the [discovery register](../_meta/DISCOVERY.md) for history retention, recovery, target markets, platform support and release decisions. Ownership of an app workspace does not by itself establish permission to distribute a provider account.
 
 ## 13. Change History
 
 | Version | Date | Change |
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Captured the interview, milestones, glossary and proposed acceptance cases. |
+| 0.2 | 2026-12-23 | Added storage choices and replacement-device scenarios for Mythen Chat. |
 
 ## 14. References
 

@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.1 | 2026-12-23 | Draft for review | Product owner |
+| 0.2 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Principles and tone
 
@@ -89,11 +89,11 @@ flowchart TD
 | UI-05 | Use the interactive shell with visible host and session | Show read-only or disconnected state. Never feed a draft to another session |
 | UI-06 | Group sessions by VPS or use the chosen layout | Preserve inactive drafts, selection, scroll and pending approvals |
 | UI-07 | Show real agent progress, available autonomy, changes and pending requests | For terminal-only tools explain missing features and offer Terminal |
-| UI-08 | Select a model and preview the data destination. Keep Chat tool-free | Mark partial replies. Let the user choose whether to retry |
+| UI-08 | Select a model. Show the processing destination and the history location separately. Keep Chat tool-free | Distinguish interrupted replies from failed saves. Retrying a save must not send the prompt again |
 | UI-09 | Configure CLI, API, custom endpoint or self-hosted model. Verify a reply | Show prerequisite, account, quota, compatibility or capacity errors separately |
 | UI-10 | Lock and resume a verified context | Unlock must never send input, sign in or accept a pending action |
 | UI-11 | Show last confirmed activity, event time and connection state | Stale alerts open live verification without approval buttons |
-| UI-12 | Language, appearance, session layout, app lock, help and replay | Replay preserves the return location. Donating never affects access |
+| UI-12 | Language, appearance, session layout, Chat history preference, app lock, help and replay | Replay preserves the return location. Donating never affects access |
 | UI-13 | Create workspace, invite, edit permissions, expire and revoke | Show only server-enforced options and warn about administrator access |
 | UI-14 | Preview a private conversation and choose exactly what to share and with whom | No recipient preselected. Cancel without publishing anything |
 
@@ -108,6 +108,18 @@ flowchart TD
 ### 6.2 Switching and recovery
 
 Open two sessions named Build under different hosts. Receive a request in one while editing the other. Highlight the waiting session with text and an icon. Preserve keyboard focus until the user switches. On return from a network loss, verify the request again. Show the last observed time if verification fails.
+
+### 6.3 History choices
+
+Before the first send, display a selector in Chat and explain each option. Show the specific host name when VPS storage is selected. Use separate labels for the model provider and history so users can see that a request may leave the device even in temporary mode.
+
+| Option | Example guidance |
+| --- | --- |
+| VPS · selected by default | You can reopen saved chats from another authorized device. The server administrator may have access. |
+| This device | Mythen keeps this chat here. Connecting from a new phone will not restore it. |
+| Temporary | Mythen discards this chat and its draft when you end it or the app process stops. The provider and server may keep separate records. |
+
+[ASSUMPTION] Offer the preference under Settings → Chat history and a choice for each new thread. When the preference changes, explain that existing conversations remain where they were saved. Show “Reply received. History could not be saved.” separately from “No reply received.” Offer a save retry only if it cannot repeat the model request.
 
 ## 7. Accessibility
 
@@ -140,6 +152,7 @@ Use original or appropriately licensed assets and record provenance. Pair a host
 | Version | Date | Change |
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Proposed screen inventory, responsive terminal behavior, replay and accessibility checks. |
+| 0.2 | 2026-12-23 | Added history choices, privacy guidance and a distinct save error in Chat. |
 
 ## 11. References
 

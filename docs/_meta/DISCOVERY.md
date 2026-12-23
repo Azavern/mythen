@@ -20,7 +20,8 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 | D · Connectivity | [DEC-001](../decisions/DEC-001-infrastructure.md). Ubuntu and Debian guided, other Linux manual. | FINAL |
 | D · Platform choices | Compare Tauri, Flutter and native implementations on the same device. Exact versions, data store and CI environment are pending. | OPEN |
 | E · Safety | Key-first login with password support, default configurable lock, stepwise consent and private history with opt-in sharing. | FINAL |
-| E · Operations | Personal history location, retention, credential recovery, reporting contact and jurisdictions. | OPEN |
+| E · History | [DEC-008](../decisions/DEC-008-chat-history.md). Mythen Chat history defaults to the selected VPS. Users can select the current device or temporary mode. | FINAL |
+| E · Operations | Retention, export, credential recovery, reporting contact and jurisdictions. | OPEN |
 | F · Interaction | English and Indonesian, skippable first-run guide, replay without resetting progress and configurable session switching. | FINAL |
 | F · Defaults | Grouped session panel, device language, one-minute background lock, Balanced agent policy and Chat-only invitations as starting points. | ASSUMPTION |
 | G · Governance | [DEC-006](../decisions/DEC-006-governance.md). Owner direction, AI engineering, open contributions and MPL 2.0. | FINAL |
@@ -34,8 +35,8 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 
 | Order | Subject | Working proposal | What resolves it |
 | --- | --- | --- | --- |
-| 1 | Personal history | Save Chat history on the selected VPS with minimal phone state. Offer device-only or temporary storage if desired. | Owner choice after reviewing administrator access, offline use and device loss |
-| 2 | Recovery and retention | Use an independent host console and per-device keys. Define what survives device loss, uninstall, revocation and VPS loss. | Owner expectations, then an actual replacement-device exercise |
+| 1 | Personal retention | Keep saved conversations until the author deletes them, with optional automatic deletion. Temporary conversations have no saved history. | Owner choice of retention defaults for VPS and device storage |
+| 2 | Recovery | Use an independent host console and per-device keys. Define what survives device loss, uninstall, revocation and VPS loss. | Owner expectations, then an actual replacement-device exercise |
 | 3 | Disconnected work | Reattach to surviving processes. Keep ambiguous sends unresolved. Use in-app refresh first. | Validate tmux, logout policy, process death, reboot and notification alternatives |
 | 4 | Compatibility | Begin with supported Ubuntu LTS and Debian Stable images. Select versions, CPU families, minimum OS and resource profiles per tool. | Engineering records a reproducible test matrix and stack selection |
 | 5 | Shared access | Enforce member limits on the VPS. Consider scoped invitations and read-only snapshots. | Owner review of sharing, retention, export and deletion plus isolation tests |

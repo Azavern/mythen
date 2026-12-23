@@ -40,6 +40,9 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-032 | Explicit sharing | POLICY | UI-14 | SEC-015 | Authorization · FR-032 | | PLANNED |
 | FR-033 | Windows desktop | HOST | UI-03 | SEC-006 | Desktop · FR-033 | | PLANNED |
 | FR-034 | Android local model | HOST | UI-08 | SEC-010 | Offline · FR-034 | | PLANNED |
+| FR-035 | History selection | APP | UI-12 | SEC-016 | Preference · FR-035 | | PLANNED |
+| FR-036 | History storage boundaries | STORE | UI-08 | SEC-016 | Persistence · FR-036 | | PLANNED |
+| FR-037 | Replacement phone history | STORE | UI-08 | SEC-015 | Recovery · FR-037 | | PLANNED |
 | NFR-001 | Routing accuracy | SESSION | UI-06 | SEC-004 | Stress · NFR-001 | | PLANNED |
 | NFR-002 | Interruption safety | SESSION | UI-06 | SEC-008 | Fault · NFR-002 | | PLANNED |
 | NFR-003 | UI response | APP | UI-06 | SEC-004 | Performance · NFR-003 | | PLANNED |

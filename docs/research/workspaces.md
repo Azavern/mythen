@@ -74,14 +74,14 @@ Ayu keeps two VPS connections open. She uses one for personal projects and hosts
 
 **Failure handling.** Treat a changed host key, expired invitation, reused invitation, unreachable private network and revoked membership as different outcomes. Offer a safe next action. Joining cannot open a firewall port, launch a public relay or silently create a second paid server.
 
-## Proposed storage and privacy
+## Chat history and privacy
 
-**Store the main Chat record with the workspace.** For a shared VPS workspace, keep saved conversations on that VPS under the workspace, member and conversation identifiers. Use a separate session identifier for a running task. This lets a member return from an authorized replacement device if the history still exists. An offline VPS cannot provide fresh history.
+**History and device replacement.** The workspace VPS is the default for Mythen Chat history. A verified replacement phone can retrieve still-retained conversations for the same authorized identity. Device-only history stays on the original device. Temporary mode keeps no saved Mythen conversation. These choices do not change the execution host or who processes a request. See [DEC-008](../decisions/DEC-008-chat-history.md).
 
 | Data | Proposed location | Access and retention |
 | --- | --- | --- |
 | Workspace policy, grants and revocations | Workspace VPS | Server enforces access on every operation. Restrict administration to designated roles. |
-| Chat messages and attachments | Workspace VPS, partitioned by member | Private to the author in Mythen by default. Define deletion, backup retention and export rights before release. |
+| Mythen Chat history | VPS by default, current device or temporary | Keep each author separate. Decide retention, export and deletion independently of provider records. |
 | Terminal and Agent | Execution host and the relevant CLI | Keep separate working areas. Avoid copying entire terminal logs. A saved transcript cannot resume a dead process. |
 | Personal Windows session | User's PC for local execution | Keep independent of the VPS workspace. Do not upload local history when switching hosts. |
 | Android and desktop clients | Device-protected connection references | Avoid persistent copies of shared messages by default. Clear transient content on sign-out. A cache cannot be remotely erased while a device is offline. |

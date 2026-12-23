@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.1 | 2026-12-23 | Draft for review | Product owner |
+| 0.2 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. System boundaries
 
@@ -104,9 +104,24 @@ erDiagram
 | Route | routeId, executionTarget, origin, model, credentialRef, capabilities | Scoped to host and principal. Recheck when destination changes |
 | Session | opaqueId, remoteId, hostEpoch, controllerEpoch, lastObservedAt | Local reference and remote process. A reboot invalidates process bindings |
 | Action | actionId, sessionId, epoch, intent, expiry, outcome | Issuing integration. Confirm only while still valid |
-| Conversation, share | authorId, conversationId, recipientId, selection, expiry | [UNDECIDED] Prefer per-author VPS history and explicit snapshots. Local Windows work may stay on the PC |
+| Conversation | workspaceId, authorId, conversationId, historyMode | [DEC-008](../decisions/DEC-008-chat-history.md) governs persistence. Temporary identifiers exist only in memory |
+| Share | authorId, recipientId, selection, expiry | [UNDECIDED] Consider a separate read-only snapshot only after an explicit preview and grant |
 
 Keep terminal history, provider history and Mythen Chat storage separate. Validate all foreign keys in the same workspace and member scope. A fresh install must establish a new trust relationship before accessing any remote history.
+
+### 5.1 Chat storage and recovery
+
+The Chat adapter routes a request to the selected model. STORE decides where Mythen keeps its own record. These operations can fail independently. A completed response with a failed save must remain distinguishable from a failed model request.
+
+| Mode | Proposed storage path | Check after device loss |
+| --- | --- | --- |
+| VPS, default | Read or write private records over the verified personal SSH connection, using a permitted file subsystem where available. Managed workspaces use a server-authorized history operation | Require a verified host and authenticated author. Fetch only retained records within the current workspace |
+| This device | Store the transcript in the protected app data of this device. Exclude it from automatic transfer | A fresh device has no matching record. Reconnecting to the same VPS does not upload or restore local content |
+| Temporary | Keep only live conversation context in memory. Skip persistent indexes, previews, draft restoration and transcript backups | No Mythen transcript is available after closing the conversation or losing the process |
+
+[ASSUMPTION] Bind each new conversation to its initial mode. Changing the preference affects subsequent conversations only. If the selected store is unavailable, show the failure and let the user decide whether to retry saving or choose another mode for a new chat. Do not switch stores, queue a hidden copy or repeat a model call. Where supported, deduplicate a save by conversation and message ID after checking its prior outcome.
+
+Test with three synthetic markers, then relaunch, reconnect from another profile and inspect authorized and unauthorized stores. Repeat with a full disk, a missing file subsystem, a revoked member and a connection lost after the provider replied. Inspect the number of model requests independently of the number of save attempts.
 
 ## 6. Integration contracts
 
@@ -198,6 +213,7 @@ Only documentation is in scope for this draft. Revisit module boundaries after t
 | Version | Date | Change |
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Defined candidate boundaries, state, contracts and recovery cases. |
+| 0.2 | 2026-12-23 | Distinguished history persistence, model execution and recovery for each Chat mode. |
 
 ## 14. References
 

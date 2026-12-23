@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.1 | 2026-12-23 | Draft for review | Product owner |
+| 0.2 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Purpose and data classes
 
@@ -49,6 +49,7 @@ Reference families include [OWASP MASVS](https://mas.owasp.org/MASVS/), [Android
 | SEC-013 | Review dependencies, builds and any donation links. Keep payment outside authorization | SSDF | Release reviewer | Block a mismatched artifact and exercise every feature without payment |
 | SEC-014 | Use revocable, short-lived, one-use invitations bound to intended workspace and recipient | MASVS Auth | INVITE | Race two redemptions and reject the second |
 | SEC-015 | Separate member contexts, storage and explicitly granted shares | MASVS Storage | POLICY | Request a different author's thread, draft and attachment. Deny all three |
+| SEC-016 | Restrict Mythen history to the chosen store. Prevent persistent copies of temporary chats | MASVS Storage | STORE | Search both stores, backups, recent items, previews and diagnostic exports for a temporary marker after closing Chat |
 
 ## 4. Authentication, authorization and sessions
 
@@ -65,7 +66,9 @@ Reference families include [OWASP MASVS](https://mas.owasp.org/MASVS/), [Android
 | Location | Proposed default | Deletion and recovery |
 | --- | --- | --- |
 | Android | Platform-protected references, minimal preference data, memory-only secrets where feasible | Remove local cache and references on profile removal. Test backup exclusions, imported-key behavior and key invalidation |
-| VPS | Per-account provider login handled by the official tool. Private per-author history under review | Distinguish deleting a thread, revoking access, deleting a server account and deleting backups |
+| VPS | Official per-account login and private per-author Chat history by default | Distinguish deleting a thread, revoking access, deleting a server account and deleting backups |
+| This device | Explicit local history choice for Mythen Chat, protected on the selected device | Exclude from automatic device transfer and show the effect of uninstalling. Do not claim an offline device can be remotely erased |
+| Temporary Chat | No durable Mythen conversation, local or remote | Discard the active context at conversation end. Do not create searchable titles, transcripts, restore files or notification previews |
 | External service | Only selected content for the selected request | Show whose terms apply. Never promise deletion from an external system without evidence |
 | Shared copy | Preview recipients and exact content, excluding future messages and controls by default | [UNDECIDED] Define expiry, removal, export and treatment of previously downloaded copies |
 
@@ -137,6 +140,7 @@ Review boundaries before coding. Add negative tests with each change. Use static
 | Version | Date | Change |
 | --- | --- | --- |
 | 0.1 | 2026-12-23 | Mapped proposed controls to threats, operations and negative tests. |
+| 0.2 | 2026-12-23 | Added SEC-016 and checks for unintended persistence in each history mode. |
 
 ## 13. References
 

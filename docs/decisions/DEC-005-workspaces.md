@@ -16,6 +16,6 @@ Let the owner invite members and configure permissions by member. Keep instances
 
 ## 4. Consequences
 
-Do not distribute a personal login. Verify applicable account and model permissions before enabling shared use. Host administrators may have access outside Mythen. Storage, retention, sharing format and enforcement mechanism remain open.
+Do not distribute a personal login. Verify applicable account and model permissions before enabling shared use. Host administrators may have access outside Mythen. See [DEC-008](DEC-008-chat-history.md) for Chat storage. Retention, sharing format and enforcement mechanism remain open.
 
 [Decision index](README.md) · [Requirements](../planning/PRD.md)
