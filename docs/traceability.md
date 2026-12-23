@@ -47,6 +47,9 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-039 | Personal retention evaluation | STORE | UI-12 | SEC-017 | Boundary · FR-039 | | PLANNED |
 | FR-040 | Confirm each cleanup | APP | UI-12 | SEC-017 | Consent · FR-040 | | PLANNED |
 | FR-041 | Enable and revoke automatic cleanup | STORE | UI-12 | SEC-017 | Revocation · FR-041 | | PLANNED |
+| FR-042 | Selective encrypted backup | STORE | UI-15 | SEC-018 | Round trip · FR-042 | | PLANNED |
+| FR-043 | Credential and approval exclusion | STORE | UI-15 | SEC-018 | Isolation · FR-043 | | PLANNED |
+| FR-044 | Safe restore and conflict handling | STORE | UI-15 | SEC-019 | Recovery · FR-044 | | PLANNED |
 | NFR-001 | Routing accuracy | SESSION | UI-06 | SEC-004 | Stress · NFR-001 | | PLANNED |
 | NFR-002 | Interruption safety | SESSION | UI-06 | SEC-008 | Fault · NFR-002 | | PLANNED |
 | NFR-003 | UI response | APP | UI-06 | SEC-004 | Performance · NFR-003 | | PLANNED |

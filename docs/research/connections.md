@@ -213,6 +213,16 @@ Use synthetic events and a local test receiver on existing hardware. No paid mes
 
 **Additional checks.** Cancel authentication, try device credential fallback, reopen through a notification and terminate the Android process during browser login. Verify that no secret appears before unlock, no approval is sent, no password is restored and each session still belongs to its original host.
 
+### Personal backup and restore
+
+**Decision.** The user chooses which settings, VPS profiles and device-only Chat history go into an encrypted backup. Exclude authentication material. The user configures the required credentials again. Reconnect to the original verified VPS to fetch remote history. Temporary Chat has no saved transcript.
+
+**Proposed workflow.** Select the categories, review the contents, protect the export with a separate passphrase and use the [Android file picker](https://developer.android.com/training/data-storage/shared/documents-files) to save it. Keep a copy under the user's control away from the phone. Mythen has no hosted recovery service. Warn that private content pasted into a selected chat may appear in the archive.
+
+**Replacement phone.** Verify and decrypt the complete file before changing any local record. Preview conflicts. Preserve existing records by default. Restore selected conversations offline and mark imported profiles as disconnected. Require a fresh host check and authentication. Never apply a saved approval or resume a task from an archive.
+
+**Proposed checks.** Exercise all seven nonempty selections of three categories. Verify a wrong passphrase, a truncated file, an interrupted import and a repeated restore leave existing records intact. Test an upgrade to a fresh device without the original phone. Inspect the archive payload with synthetic credentials to verify that credential fields and access grants are absent.
+
 ### Recovery on the server
 
 **On the VPS.** Keep provider authentication under the intended user account. Process environments, CLI history, scrollback and configuration files can hold sensitive data. Restrict access and explain which records survive a local profile deletion. Separate terminals under the same OS account share its privileges.

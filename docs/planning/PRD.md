@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.4 | 2026-12-23 | Draft for review | Product owner |
+| 0.5 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Executive summary
 
@@ -90,11 +90,14 @@ MoSCoW priorities apply to the personal Android release. “Won’t in personal 
 | FR-034 | Won’t in personal release | Support local Chat on a compatible phone in a later milestone. | Given a supported downloaded model with airplane mode on, when a user sends a local request, then the model answers without any remote request. |
 | FR-035 | Must | Default new Chat history to the selected VPS and offer device-only or temporary storage. | Given a fresh VPS profile, when the user starts Chat, then the VPS is selected and both alternatives are available before the first message. |
 | FR-036 | Must | Save Mythen conversation content only in the chosen location. | Given one unique message per mode, when the user ends the chats and restarts Mythen, then only the VPS message appears in the remote store, only the device message appears in the local store and neither store contains the temporary message. |
-| FR-037 | Must | Restrict history retrieval on a replacement device to retained VPS conversations available to the verified identity. | Given three chats in different modes, when the same authorized user connects from a fresh phone, then only the retained VPS chat is recoverable and no model request is repeated. |
+| FR-037 | Must | Restrict history retrieved by reconnecting to a VPS to retained conversations available to the verified identity. | Given three chats in different modes, when the same authorized user connects from a fresh phone without importing a backup, then only the retained VPS chat returns and no model request is repeated. |
 | FR-038 | Must | Let users configure time and storage limits independently for saved personal Chat history. | Given a device or VPS history store, when the user saves and reopens each combination of the two switches, then all four configurations persist and changing one limit leaves the other unchanged. |
 | FR-039 | Must | Evaluate only enabled limits against the applicable personal history. | Given a small old chat and a large recent chat, when each limit is tested alone, together and disabled, then time and size are evaluated independently, no conversation is counted twice and both disabled produce no cleanup candidates. |
 | FR-040 | Must | Ask for confirmation before each personal history cleanup by default. | Given two eligible batches, when the user confirms the first and dismisses the second, then only the confirmed records are removed and confirmation remains the default. |
 | FR-041 | Must | Let the user explicitly enable automatic personal cleanup and return to confirmation mode. | Given an enabled limit, when the user opts in, runs one eligible cleanup and switches back, then that cleanup needs no extra prompt and the next batch waits for confirmation. |
+| FR-042 | Must | Create an encrypted personal backup of independently selected app settings, VPS profiles and device-only Chat history. | Given one unique marker per category, when each of the seven nonempty selections is exported and restored on a fresh device, then exactly the selected categories return and no unselected marker appears. |
+| FR-043 | Must | Exclude credentials, trust grants and action approvals from backup and restore. | Given a connected profile with a pending approval, when the profile is restored, then it is disconnected, no stored authentication secret or grant returns and the user must verify the server and configure credentials before connecting. |
+| FR-044 | Must | Restore only validated, selected backup content without silently overwriting existing data. | Given a populated phone, when the user cancels or supplies a damaged, incompatible or locked archive without valid authorization, then no existing profile, chat or preference changes and no network action runs. |
 
 ## 7. Non-functional requirements
 
@@ -176,7 +179,7 @@ flowchart TD
 
 ## 12. Open questions
 
-See the [discovery register](../_meta/DISCOVERY.md) for backup scope, recovery, target markets, platform support and release decisions. Ownership of an app workspace does not by itself establish permission to distribute a provider account.
+See the [discovery register](../_meta/DISCOVERY.md) for continuity, recovery, target markets, platform support and release decisions. Ownership of an app workspace does not by itself establish permission to distribute a provider account.
 
 ## 13. Change History
 
@@ -186,6 +189,7 @@ See the [discovery register](../_meta/DISCOVERY.md) for backup scope, recovery, 
 | 0.2 | 2026-12-23 | Added storage choices and replacement-device scenarios for Mythen Chat. |
 | 0.3 | 2026-12-23 | Added independent time and storage limits and acceptance tests for all four configurations. |
 | 0.4 | 2026-12-23 | Added per-batch confirmation and opt-in automatic cleanup under [DEC-010](../decisions/DEC-010-cleanup-consent.md). |
+| 0.5 | 2026-12-23 | Added selective encrypted backup and restore under [DEC-011](../decisions/DEC-011-selective-backup.md). Distinguished local restore from VPS reconnection. |
 
 ## 14. References
 

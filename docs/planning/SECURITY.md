@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.4 | 2026-12-23 | Draft for review | Product owner |
+| 0.5 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Purpose and data classes
 
@@ -51,6 +51,8 @@ Reference families include [OWASP MASVS](https://mas.owasp.org/MASVS/), [Android
 | SEC-015 | Separate member contexts, storage and explicitly granted shares | MASVS Storage | POLICY | Request a different author's thread, draft and attachment. Deny all three |
 | SEC-016 | Restrict Mythen history to the chosen store. Prevent persistent copies of temporary chats | MASVS Storage | STORE | Search both stores, backups, recent items, previews and diagnostic exports for a temporary marker after closing Chat |
 | SEC-017 | Bind retention to the authorized owner, personal workspace, store and current rule. Reject stale or unauthorized removal | MASVS Storage | STORE | Change the active profile, disable the rule or append a message after preview. Verify no stale deletion crosses an identity or store boundary |
+| SEC-018 | Encrypt selected portable data and omit credentials, trust grants, unselected content and approvals | MASVS Storage | STORE | Use distinct synthetic markers for secrets, categories and grants. Inspect decrypted test records and temporary files for forbidden fields |
+| SEC-019 | Authenticate and validate the entire archive before committing selected changes. Treat restored data as inactive | MASVS Crypto and Code | STORE | Try a truncated archive, wrong passphrase, unsupported version and cancelled restore. Verify unchanged data, zero connections and zero granted actions |
 
 ## 4. Authentication, authorization and sessions
 
@@ -82,6 +84,14 @@ Only saved personal Chat records are eligible under [DEC-009](../decisions/DEC-0
 Under [DEC-010](../decisions/DEC-010-cleanup-consent.md), SEC-017 requires an explicit confirmation for the current batch unless the user chose automatic cleanup for that personal history. One confirmation must never authorize a later batch. Switching back to confirmation revokes permission for further automatic removals. Check for a changed record, revoked grant or unavailable target before each removal. Stop if the check fails. Report partial outcomes without recording message content.
 
 Test both modes on a VPS and on the device. Dismiss a preview, reuse an old confirmation, revoke automation while cleanup is queued and reopen a candidate in another session. Verify zero unapproved removals. A failed cleanup must never change the provider, repeat a request or silently switch history stores.
+
+### 5.2 Personal backup boundaries
+
+Follow [DEC-011](../decisions/DEC-011-selective-backup.md). Encrypt user content and metadata using a maintained library with authenticated encryption. Require a portable unlock path. Do not embed the unlocking secret in the file or send it to Mythen. A device-bound key alone cannot serve as the proposed recovery mechanism. The library and archive format remain [UNDECIDED]. See the [OWASP storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html).
+
+Exclude credential fields by design. Free text inside an explicitly selected chat may contain a secret the author pasted. Warn the author and allow exclusion before export. Do not promise perfect secret detection. Keep unprotected content out of staging files, logs, analytics and error details. Review [Android backup rules](https://developer.android.com/identity/data/autobackup) separately from the user-initiated export.
+
+Prevent import from weakening device protection or granting access to the original host. Verify the host independently and require the necessary sign-in again. A user-created backup can outlive the source conversation. Explain that personal cleanup does not delete user-held archives and that lost-device access must be revoked separately.
 
 ## 6. Application safety
 
@@ -152,6 +162,7 @@ Review boundaries before coding. Add negative tests with each change. Use static
 | 0.2 | 2026-12-23 | Added SEC-016 and checks for unintended persistence in each history mode. |
 | 0.3 | 2026-12-23 | Added SEC-017 for personal retention and stale cleanup requests. |
 | 0.4 | 2026-12-23 | Defined one-time consent and revocation checks for automatic personal cleanup. |
+| 0.5 | 2026-12-23 | Added SEC-018 and SEC-019 for encrypted export and safe restore. |
 
 ## 13. References
 

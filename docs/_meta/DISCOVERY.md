@@ -23,7 +23,8 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 | E · History | [DEC-008](../decisions/DEC-008-chat-history.md). Mythen Chat history defaults to the selected VPS. Users can select the current device or temporary mode. | FINAL |
 | E · Personal retention | [DEC-009](../decisions/DEC-009-personal-retention.md). Users may enable a time limit, a storage limit, both or neither. | FINAL |
 | E · Cleanup | [DEC-010](../decisions/DEC-010-cleanup-consent.md). Ask before each personal cleanup by default. Automatic cleanup requires an explicit choice. | FINAL |
-| E · Operations | Personal backup scope, shared retention, export, credential recovery, reporting contact and jurisdictions. | OPEN |
+| E · Personal backups | [DEC-011](../decisions/DEC-011-selective-backup.md). Encrypt selected settings, VPS profiles and device-only Chat history. Configure credentials again after restore. | FINAL |
+| E · Operations | Shared retention, shared exports, lost-device access recovery, reporting contact and jurisdictions. | OPEN |
 | F · Interaction | English and Indonesian, skippable first-run guide, replay without resetting progress and configurable session switching. | FINAL |
 | F · Defaults | Grouped session panel, device language, one-minute background lock, Balanced agent policy and Chat-only invitations as starting points. | ASSUMPTION |
 | G · Governance | [DEC-006](../decisions/DEC-006-governance.md). Owner direction, AI engineering, open contributions and MPL 2.0. | FINAL |
@@ -37,9 +38,9 @@ FINAL means a stated direction or a delegated engineering decision. ASSUMPTION m
 
 | Order | Subject | Working proposal | What resolves it |
 | --- | --- | --- | --- |
-| 1 | Personal backups | Offer a user-controlled encrypted export of settings and connection profiles, with device-only conversations as an optional selection. Exclude credentials and standing approvals. | Owner choice of what to restore when changing phones |
-| 2 | Recovery | Use an independent host console and per-device keys. Define what survives device loss, uninstall, revocation and VPS loss. | Owner expectations, then an actual replacement-device exercise |
-| 3 | Disconnected work | Reattach to surviving processes. Keep ambiguous sends unresolved. Use in-app refresh first. | Validate tmux, logout policy, process death, reboot and notification alternatives |
+| 1 | Disconnected work | Offer persistent remote sessions when supported. Preserve unresolved delivery status and never replay input. | Owner preference for continuity, then test logout policy, network loss, process death and reboot |
+| 2 | Recovery | Use an independent host console and per-device keys. Compare a clean reconnect with a selective restore. | Exercise replacement, revoked access and loss of the only backup |
+| 3 | Notifications | Use in-app refresh first. Consider optional user-managed status alerts. | Validate cost, permission, privacy, network loss and delivery when the phone is locked |
 | 4 | Compatibility | Begin with supported Ubuntu LTS and Debian Stable images. Select versions, CPU families, minimum OS and resource profiles per tool. | Engineering records a reproducible test matrix and stack selection |
 | 5 | Shared access | Enforce member limits on the VPS. Consider scoped invitations and read-only snapshots. | Owner review of sharing, retention, export and deletion plus isolation tests |
 | 6 | Product experience | Calibrate KPIs, themes, accessibility and reporting needs. | Observe both audiences on a physical phone |

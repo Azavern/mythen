@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.4 | 2026-12-23 | Draft for review | Product owner |
+| 0.5 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. Principles and tone
 
@@ -75,6 +75,8 @@ flowchart TD
   U06 --> U11[UI-11 Activity]
   U06 --> U12[UI-12 Settings and help]
   U12 -->|Replay| P
+  U12 --> U15[UI-15 Backup and restore]
+  U15 -->|Review imported profiles| U03
   U06 --> U13[UI-13 Workspace]
   U13 --> U14[UI-14 Sharing]
   U10[UI-10 Lock] -->|Unlock and recheck| U06
@@ -93,9 +95,10 @@ flowchart TD
 | UI-09 | Configure CLI, API, custom endpoint or self-hosted model. Verify a reply | Show prerequisite, account, quota, compatibility or capacity errors separately |
 | UI-10 | Lock and resume a verified context | Unlock must never send input, sign in or accept a pending action |
 | UI-11 | Show last confirmed activity, event time and connection state | Stale alerts open live verification without approval buttons |
-| UI-12 | Language, appearance, session layout, Chat history location and limits, app lock, help and replay | Replay preserves the return location. Donating never affects access |
+| UI-12 | Language, appearance, session layout, Chat history location and limits, backup, app lock, help and replay | Replay preserves the return location. Donating never affects access |
 | UI-13 | Create workspace, invite, edit permissions, expire and revoke | Show only server-enforced options and warn about administrator access |
 | UI-14 | Preview a private conversation and choose exactly what to share and with whom | No recipient preselected. Cancel without publishing anything |
+| UI-15 | Create an encrypted backup or restore a selection. Preview counts, exclusions and conflicts | Cancel safely. On failure keep existing data intact and explain the recovery path |
 
 ### 6.1 Interactive onboarding
 
@@ -116,7 +119,7 @@ Before the first send, display a selector in Chat and explain each option. Show 
 | Option | Example guidance |
 | --- | --- |
 | VPS · selected by default | You can reopen saved chats from another authorized device. The server administrator may have access. |
-| This device | Mythen keeps this chat here. Connecting from a new phone will not restore it. |
+| This device | To move this chat to another phone, include it in an encrypted backup and restore it there. |
 | Temporary | Mythen discards this chat and its draft when you end it or the app process stops. The provider and server may keep separate records. |
 
 [ASSUMPTION] Offer the preference under Settings → Chat history and a choice for each new thread. When the preference changes, explain that existing conversations remain where they were saved. Show “Reply received. History could not be saved.” separately from “No reply received.” Offer a save retry only if it cannot repeat the model request.
@@ -137,6 +140,23 @@ Offer **Automatic cleanup** as a separate choice. Before enabling it, explain wh
 | Overlap | One conversation is over 30 days old. Removing it would reduce usage from 120 MB to 95 MB, below your 100 MB limit. |
 | Selected VPS unavailable | This estimate is out of date. Reconnect to check the affected conversations. |
 | Active chat exceeds the limit | An active conversation still takes more space than the limit. Review it after the session ends. |
+
+### 6.5 Backup and restore
+
+Provide two actions in **Settings → Backup and restore**. The following flow is proposed for Android.
+
+1. **Create backup.** Present separate choices for Settings, VPS profiles and Local Chat history. Show counts and the destination. Leave local chats unchecked initially. Disable export when nothing is selected.
+2. **Review contents.** Explain that credentials and temporary chats are excluded. Tell users to review messages for private text they may have pasted themselves. Explain how to keep the file and unlocking secret available after losing the phone.
+3. **Restore backup.** Open a user-selected file, unlock it and validate it before showing its contents. Let the user choose from the available categories. Show what would be added, kept or skipped. Do not preselect a destructive replacement.
+4. **Finish.** Show actual counts. Offer a separate action to verify a host and configure credentials. Opening the result never starts a connection or resends a prompt.
+
+| Situation | Example text |
+| --- | --- |
+| Wrong passphrase or damaged archive | We could not open this backup. Check the file and passphrase. Your existing data is unchanged. |
+| Existing profile | A profile with this name already exists. Review both addresses before continuing. |
+| Successful restore | Your profiles are on this phone. Verify each server and set up sign-in before connecting. |
+
+In both languages, announce selection counts, validation failures and completion to assistive technology. Keep sensitive entries out of spoken status summaries.
 
 ## 7. Accessibility
 
@@ -172,6 +192,7 @@ Use original or appropriately licensed assets and record provenance. Pair a host
 | 0.2 | 2026-12-23 | Added history choices, privacy guidance and a distinct save error in Chat. |
 | 0.3 | 2026-12-23 | Added independent limit controls and proposed usage previews. |
 | 0.4 | 2026-12-23 | Separated a one-time cleanup confirmation from the automatic setting. |
+| 0.5 | 2026-12-23 | Added UI-15, category selection, conflict preview and post-restore sign-in. |
 
 ## 11. References
 

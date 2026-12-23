@@ -2,7 +2,7 @@
 
 | Version | Date | Status | Owner |
 | --- | --- | --- | --- |
-| 0.4 | 2026-12-23 | Draft for review | Product owner |
+| 0.5 | 2026-12-23 | Draft for review | Product owner |
 
 ## 1. System boundaries
 
@@ -116,7 +116,7 @@ The Chat adapter routes a request to the selected model. STORE decides where Myt
 | Mode | Proposed storage path | Check after device loss |
 | --- | --- | --- |
 | VPS, default | Read or write private records over the verified personal SSH connection, using a permitted file subsystem where available. Managed workspaces use a server-authorized history operation | Require a verified host and authenticated author. Fetch only retained records within the current workspace |
-| This device | Store the transcript in the protected app data of this device. Exclude it from automatic transfer | A fresh device has no matching record. Reconnecting to the same VPS does not upload or restore local content |
+| This device | Keep the transcript in protected app data. Exclude it from automatic transfer | An explicit encrypted backup can transfer the selected local history. Reconnecting to the VPS alone cannot restore it |
 | Temporary | Keep only live conversation context in memory. Skip persistent indexes, previews, draft restoration and transcript backups | No Mythen transcript is available after closing the conversation or losing the process |
 
 [ASSUMPTION] Bind each new conversation to its initial mode. Changing the preference affects subsequent conversations only. If the selected store is unavailable, show the failure and let the user decide whether to retry saving or choose another mode for a new chat. Do not switch stores, queue a hidden copy or repeat a model call. Where supported, deduplicate a save by conversation and message ID after checking its prior outcome.
@@ -227,7 +227,30 @@ Track event type, opaque correlation ID, component, result class, latency and a 
 
 Use bounded queues and per-session flow control. Keep a visible truncation marker when dropping old scrollback. Reconcile after reconnect with backoff and jitter for transport only. A different host must remain responsive. Determine safe concurrency by memory, CPU, network, model size and provider quotas.
 
-[UNDECIDED] Test a clean restore using a fresh device key. Preserve independently backed-up workspace records only after verifying the owner and a compatible schema. A VPS snapshot can restore files but cannot guarantee active process recovery. Measure recovery time and data loss separately for each storage mode.
+Test a clean restore using a fresh device key. Preserve independently backed-up workspace records only after verifying the owner and a compatible schema. A VPS snapshot can restore files but cannot guarantee active process recovery. Measure recovery time and data loss separately for each storage mode.
+
+### 10.1 Personal encrypted backup
+
+[DEC-011](../decisions/DEC-011-selective-backup.md) sets the export boundary. STORE should construct a portable data set from explicit fields. Copying the entire application database would include unrelated state.
+
+| Category | Proposed portable fields | Exclude |
+| --- | --- | --- |
+| Settings | Locale, appearance, session layout and limit values | Device lock exemptions, automation consent and outstanding approvals |
+| VPS profiles | Label, address, port and account name | Passwords, SSH key material, passphrases, access tokens, API keys, active connections and inherited trust |
+| Device-only Chat | Selected personal transcripts, titles and message timestamps | Remote and temporary transcripts, active drafts, CLI logs, grants and other members' content |
+
+All three categories are independent. An archive containing only local chats must be readable without restoring a VPS profile. Render orphaned conversations as local history. Do not invent a provider connection, send a message or attach the conversation to an account by name.
+
+### 10.2 Proposed export and restore transaction
+
+1. Unlock the app, select at least one category and review the scope. Prepare a versioned, bounded snapshot with counts and stable record identifiers. Include no executable instructions or credential handles.
+2. Use a maintained authenticated encryption library. Keep the manifest and all user content inside the encrypted payload. Use a portable unlocking method that works on a replacement phone. A separate backup passphrase is proposed. Never write an unprotected intermediate export.
+3. Let the user choose a destination. Indicate success only after the complete encrypted file is written. Warn if a partial file may remain after an interrupted write. There is no Mythen storage service.
+4. On import, unlock and validate the archive before preview. Check its supported version, integrity, resource limits and allowed fields. Reject unexpected privileged state. Do not trust filenames or links inside an archive.
+5. Show available categories and collisions. Propose skipping identical records, keeping current data on conflict and offering an explicit separate copy where safe. Stage only selected changes. Commit atomically after approval or keep the original state intact on failure.
+6. Keep imported profiles disconnected. Recheck the server identity independently and configure authentication on the destination device. Fetch authorized VPS history only after sign-in. Keep existing local security protections and require fresh authorization for automatic cleanup.
+
+[NEEDS VERIFICATION] Validate device-to-device portability, safe interruption and large archive handling before choosing a format or library. Test all seven nonempty category combinations, empty selection, duplicate import, wrong passphrase, damaged data, unsupported version, cancellation and a full destination. Compare before and after state with synthetic records.
 
 ## 11. Test strategy
 
@@ -255,6 +278,7 @@ Only documentation is in scope for this draft. Revisit module boundaries after t
 | 0.2 | 2026-12-23 | Distinguished history persistence, model execution and recovery for each Chat mode. |
 | 0.3 | 2026-12-23 | Proposed retention evaluation, stale-preview checks and a worked size calculation. |
 | 0.4 | 2026-12-23 | Added cleanup authority, interruption handling and a revocation test. |
+| 0.5 | 2026-12-23 | Defined portable backup fields and proposed validation, conflict handling and recovery. |
 
 ## 14. References
 
