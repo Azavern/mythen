@@ -1,0 +1,41 @@
+# Decision records
+
+Capture one settled choice per file. Acceptance covers only the choice in section 3. The planning package remains a draft. Link a record from affected documents. Keep open alternatives in [discovery](../_meta/DISCOVERY.md) until resolved.
+
+## 1. Index
+
+| ID | Title | Status | Recorded |
+| --- | --- | --- | --- |
+| [DEC-001](DEC-001-infrastructure.md) | Run services on user infrastructure | Accepted | 2026-12-23 |
+| [DEC-002](DEC-002-rollout.md) | Stabilize personal Android before collaboration | Accepted | 2026-12-23 |
+| [DEC-003](DEC-003-setup.md) | Make setup optional, interactive and repeatable | Accepted | 2026-12-23 |
+| [DEC-004](DEC-004-sessions.md) | Keep an active session under one controller | Accepted | 2026-12-23 |
+| [DEC-005](DEC-005-workspaces.md) | Separate membership from conversation access | Accepted | 2026-12-23 |
+| [DEC-006](DEC-006-governance.md) | Keep governance open and source under MPL 2.0 | Accepted | 2026-12-23 |
+| [DEC-007](DEC-007-access.md) | Keep Mythen free with voluntary donations | Accepted | 2026-12-23 |
+
+## 2. Template
+
+Use `DEC-NNN-short-slug.md` with a unique number. Aim for at most 100 lines. Preserve a superseded record and link to its successor.
+
+```markdown
+# DEC-NNN · Title
+
+Accepted or Superseded by DEC-NNN · Recorded YYYY-MM-DD · Authority
+
+## 1. Context
+
+Explain the need and affected requirements.
+
+## 2. Options and trade-offs
+
+Compare feasible options against the same constraints.
+
+## 3. Decision
+
+State the selected behavior and its scope.
+
+## 4. Consequences
+
+List costs, failure modes, tests and conditions for review.
+```

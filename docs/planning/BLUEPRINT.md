@@ -1,0 +1,206 @@
+# Mythen · Architecture blueprint
+
+| Version | Date | Status | Owner |
+| --- | --- | --- | --- |
+| 0.1 | 2026-12-23 | Draft for review | Product owner |
+
+## 1. System boundaries
+
+An Android client selects a profile and opens an authenticated connection to the chosen host. A command runs on that machine. A model may run there or at an explicitly selected external provider. The diagram shows a proposal for the personal Android release and later extensions.
+
+```mermaid
+flowchart LR
+  subgraph Client
+    A[Android UI] --> S[Session coordinator]
+    S --> V[Device key references]
+    S --> T[Verified SSH connection]
+  end
+  subgraph UserVPS[User VPS]
+    T --> P[PTY or persistent session]
+    P --> C[Original CLI]
+    T --> R[User API client]
+    T -. optional .-> H[Helper and membership policy]
+    H --> I[Isolated member context]
+    I --> R
+    R --> O[Local model]
+  end
+  R --> E[Approved external endpoint]
+  C --> E
+  S -. later .-> L[Windows local process or Android local model]
+```
+
+## 2. Invariants
+
+- Bind every input to host identity, account, workspace, member, session and controller generation. A screen label or selected tab MUST NOT serve as the routing key.
+- The execution environment MUST enforce privileged actions. Hidden controls alone are insufficient.
+- Keep raw terminal input, structured agent events and Chat responses separate. Untrusted output MUST NOT create an approval.
+- A host switch MUST NOT move a credential, draft or unanswered request. A disconnect MUST NOT trigger blind retries.
+- No client path may require a Mythen-owned network service. A user declining the helper retains the supported personal path.
+
+## 3. Candidate technologies and validation
+
+[UNDECIDED] No framework has been selected. Start with native Android as a comparison baseline because the available phone is the first validation target. Compare identical cases before committing to a stack. See [platform evidence and constraints](../research/platforms.md).
+
+| Layer | Candidate | Trade-off and test |
+| --- | --- | --- |
+| Android client | Kotlin and native UI | Direct lifecycle and key APIs. Measure input and terminal accessibility. Additional desktop work |
+| Shared client | Tauri 2, Rust and xterm.js | Potential code reuse. Verify WebView selection, keyboard composition, ordered output and bridge isolation |
+| Shared client | Flutter and Dart | Shared widgets. Check terminal maintenance, IME, SSH host verification and native key integration |
+| Connectivity | SSH over a reachable address or user VPN | Direct access needs a permitted route. Verify identity even inside a VPN. No automatic firewall changes |
+| Continuity | Existing tmux where available, direct shell fallback | Test detach, reattach, logout behavior and restart. An ordinary login alone cannot promise restoration |
+| Data | Local profile database and platform key store | Use identifiers for secrets. Compare transactional migration, backup exclusion and device loss |
+| Collaboration | Owner-managed helper over a private channel | Extra maintenance. Require enforceable membership before exposing managed features |
+
+For the connection baseline see [DEC-001](../decisions/DEC-001-infrastructure.md). A public gateway adds a reachable service, certificate management and a separate authorization surface. Prefer an existing private route. If inbound access is blocked, show the owner how to check the host console and network rules. Do not open a port automatically.
+
+## 4. Components and responsibilities
+
+### 4.1 Client and setup
+
+| ID | Owns | Cannot do |
+| --- | --- | --- |
+| APP | Lock, language, preferences, navigation and local lifecycle | Treat unlock as approval |
+| SETUP | Practice data, per-step plan, preview, consent, progress and verification | Run a second action on the previous consent |
+| STORE | Profile records, trust pins, credential references and authorized history policy | Persist a password or sync secrets through general device backup |
+| LINK | Address resolution, SSH identity verification and separate connection handles | Authorize access based on display names |
+
+### 4.2 Active work
+
+| ID | Owns | Cannot do |
+| --- | --- | --- |
+| SESSION | Controller ownership, pending sends, reattachment and event order | Replay ambiguous input |
+| TERM | Pseudoterminal (PTY), input keys, resizing and bounded scrollback | Turn escape sequences into native actions |
+| AGENT | Versioned integration capabilities, progress, proposed changes and approvals | Convert arbitrary shell text to a trusted action |
+| CHAT | Provider requests, response stream, model choice and cancellation state | Invoke terminal or agent tools |
+| NOTIFY | Local status and opt-in event delivery | Deliver credentials or accept approvals from a message |
+
+### 4.3 Execution and collaboration
+
+| ID | Owns | Cannot do |
+| --- | --- | --- |
+| HOST | Remote transport adapter, optional helper and later local adapters | Change execution location silently |
+| POLICY | Server-derived identity, capability checks, scope, quotas and revocation | Trust a member ID supplied by the client |
+| INVITE | Single-use grant, expiry, redemption and device replacement | Send the owner's CLI or provider credentials |
+
+## 5. Proposed data model
+
+```mermaid
+erDiagram
+  PROFILE ||--o{ SESSION : connects
+  WORKSPACE ||--o{ MEMBERSHIP : includes
+  MEMBERSHIP ||--o{ SESSION : owns
+  SESSION ||--o{ ACTION : awaits
+  MEMBERSHIP ||--o{ CONVERSATION : authors
+  CONVERSATION ||--o{ SHARE : grants
+  MEMBERSHIP ||--o{ SHARE : receives
+  WORKSPACE ||--o{ ROUTE : exposes
+  ROUTE ||--o{ SESSION : selects
+```
+
+| Entity | Key fields | Authority and lifetime |
+| --- | --- | --- |
+| Profile | profileId, host, port, pin, account, keyRef | Device. Remove locally after confirmation. Distinguish from server revocation |
+| Workspace, membership | workspaceId, principalId, policyVersion, expiry | Owner VPS for managed access. Personal sessions use a local owner identity |
+| Route | routeId, executionTarget, origin, model, credentialRef, capabilities | Scoped to host and principal. Recheck when destination changes |
+| Session | opaqueId, remoteId, hostEpoch, controllerEpoch, lastObservedAt | Local reference and remote process. A reboot invalidates process bindings |
+| Action | actionId, sessionId, epoch, intent, expiry, outcome | Issuing integration. Confirm only while still valid |
+| Conversation, share | authorId, conversationId, recipientId, selection, expiry | [UNDECIDED] Prefer per-author VPS history and explicit snapshots. Local Windows work may stay on the PC |
+
+Keep terminal history, provider history and Mythen Chat storage separate. Validate all foreign keys in the same workspace and member scope. A fresh install must establish a new trust relationship before accessing any remote history.
+
+## 6. Integration contracts
+
+The following logical messages illustrate a structured integration. They are synthetic and define no public HTTP endpoint. The server derives identity from the authenticated connection. Never place a secret in the envelope.
+
+```json
+{"kind":"approval.respond","version":1,"session":"s7","hostEpoch":"h3","controllerEpoch":4,"action":"a9","choice":"deny","requestId":"q8"}
+```
+
+```json
+{"kind":"approval.result","requestId":"q8","session":"s7","action":"a9","result":"rejected","reason":"stale_action","refresh":true}
+```
+
+A capable receiver atomically checks identity, current policy, expiry, session generation and the exact pending action. Record an outcome once per request ID and reject a reused ID with a different payload. A duplicate delivery must never perform a second action. Raw SSH bytes have no such contract. Report delivery as unknown after an ambiguous write.
+
+| Route | Proposed adapter | Failure boundary |
+| --- | --- | --- |
+| Terminal | SSH PTY, terminal size and byte stream | A surviving shell is not proof of agent success |
+| Agent | Only an officially supported structured interface for the installed version | Fall back to the original terminal when events or approvals are unavailable |
+| Hosted Chat | User-configured client on the VPS with provider-specific request mapping | Do not reuse a CLI login as a general API key |
+| Custom Chat | Text-only OpenAI-compatible adapter first | Validate destination, protocol and response shape before enabling streaming |
+| Self-hosted | Installed Ollama service reached locally from the VPS | Verify model identity and processing location. Do not expose the model port publicly |
+
+Without a persistent helper, propose a supported existing CLI or API client on the VPS. Pass structured data over a separate SSH channel with fixed process arguments and bounded standard input. Probe prerequisites first. Avoid shell interpolation of the prompt. If the route cannot be tested safely, disable that capability and explain the missing prerequisite. See [provider recipes](../research/providers.md).
+
+## 7. Recovery and conflicting work
+
+```mermaid
+sequenceDiagram
+  participant U as Phone
+  participant S as Coordinator
+  participant V as VPS
+  U->>S: Submit once for session A
+  S->>V: Send to verified owner of A
+  V--xS: Link lost before acknowledgement
+  S-->>U: Delivery unknown, last observation shown
+  U->>S: Reconnect
+  S->>V: Verify host, principal and original session
+  alt Exact match
+    V-->>S: Current state and pending action if supported
+    S-->>U: Restore view without replay
+  else Missing or ambiguous
+    S-->>U: Explain uncertainty and offer a new session
+  end
+```
+
+Track transport, remote process and task state independently. A connected transport can coexist with a missing process. A suspended phone can coexist with a live task. Hand off only after the old controller relinquishes input at verified idle. If the integration cannot enforce this, keep the controllers independent.
+
+Controller exclusivity does not prevent two processes from writing one file. For managed edits, reserve a project path per writer or offer isolated worktrees. Reject stale patches against changed content. For unrestricted terminals, warn that external writers cannot be controlled. Never discard an existing change to resolve a conflict automatically.
+
+## 8. Infrastructure and deployment
+
+1. Develop on Windows with local fixtures. Use disposable hosts on an existing machine for integration where practical.
+2. Test an Android build on a physical phone. Use isolated secrets and record OS, ABI, versions and permission state.
+3. Test the helper as an opt-in component. Preview installation, version, privileges, data directory and removal. Validate before activation and retain a recovery path on failure.
+4. For shared operation, isolate execution identities and keep the policy service outside member-controlled processes. Reject restricted Terminal access if the OS cannot enforce its boundaries.
+5. Distribute only reviewed artifacts. Users manage operational hosts, accounts and backups. No centrally hosted staging or production service is required.
+
+## 9. Observability
+
+Track event type, opaque correlation ID, component, result class, latency and a coarse timestamp locally. Do not capture prompts, keys, IP addresses or terminal output by default. Expose last contact and current uncertainty. A local notification requires an observed event. A user-owned external channel remains optional and undecided.
+
+## 10. Capacity, backup and recovery
+
+Use bounded queues and per-session flow control. Keep a visible truncation marker when dropping old scrollback. Reconcile after reconnect with backoff and jitter for transport only. A different host must remain responsive. Determine safe concurrency by memory, CPU, network, model size and provider quotas.
+
+[UNDECIDED] Test a clean restore using a fresh device key. Preserve independently backed-up workspace records only after verifying the owner and a compatible schema. A VPS snapshot can restore files but cannot guarantee active process recovery. Measure recovery time and data loss separately for each storage mode.
+
+## 11. Test strategy
+
+Start with routing, permission and reducer tests. Add provider contracts with corrupt, interrupted, expired and duplicate events. Replay SSH, lifecycle and network faults on disposable hosts. Finally run both locales on physical hardware. Cover every branch of consent and controller ownership, including denial. Use the [matrix](../traceability.md) for scenario ownership.
+
+## 12. Proposed repository layout
+
+```text
+apps/android/            Android entry point after stack selection
+apps/windows/            Later desktop client
+core/                    Session, setup and policy contracts
+adapters/                Provider, terminal and host integrations
+helper/                  Optional user-hosted component
+tests/fixtures/          Synthetic hosts, events and provider responses
+docs/                    Planning and evidence
+```
+
+Only documentation is in scope for this draft. Revisit module boundaries after the framework trial.
+
+## 13. Change History
+
+| Version | Date | Change |
+| --- | --- | --- |
+| 0.1 | 2026-12-23 | Defined candidate boundaries, state, contracts and recovery cases. |
+
+## 14. References
+
+- [Decision records](../decisions/README.md) and [security controls](SECURITY.md)
+- [OpenSSH manual](https://man.openbsd.org/ssh) and [tmux manual](https://man.openbsd.org/tmux)
+- [Android process lifecycle](https://developer.android.com/guide/components/activities/process-lifecycle) and [connection research](../research/connections.md)
