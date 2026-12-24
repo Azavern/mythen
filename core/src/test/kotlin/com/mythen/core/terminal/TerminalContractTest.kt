@@ -441,4 +441,83 @@ class TerminalContractTest {
             assertEquals(SshProblem.UNSUPPORTED, failure.reason)
         }
     }
+
+    @Test
+    fun clearScreenSequencesResetBufferBoundsAndPreserveCountersAndPostClearPrompt() {
+        val cases = listOf(
+            "ESC[2J" to "\u001B[2J",
+            "ESC[3J" to "\u001B[3J",
+            "ESC[H+ESC[2J" to "\u001B[H\u001B[2J",
+            "ESC c" to "\u001Bc",
+            "C1 CSI 2J" to "\u009B2J",
+            "ESC[0;2J" to "\u001B[0;2J",
+        )
+
+        for ((name, seq) in cases) {
+            val buffer = BoundedTerminalBuffer(maxBytes = 64, maxLines = 3)
+            buffer.appendRaw(
+                "\u001B]52;c;abcd\u0007" +
+                    "\u001B]8;;https://example.invalid\u0007link\u001B]8;;\u0007" +
+                    "line1\nline2\nline3\nline4\nline5\n",
+            )
+            val snapBefore = buffer.snapshot()
+            assertTrue("$name expected truncated before clear", snapBefore.truncated)
+            assertTrue("$name expected droppedBytes before clear", snapBefore.droppedBytes > 0L)
+            assertTrue("$name expected droppedLines before clear", snapBefore.droppedLines > 0L)
+            val controlsBefore = snapBefore.strippedControlSequences
+
+            val sanitized = buffer.appendRaw("discarded${seq}prompt$ ")
+            assertTrue("$name expected clearScreen=true", sanitized.clearScreen)
+            assertEquals("$name expected post-clear prompt only", "prompt$ ", sanitized.text)
+
+            val snapAfter = buffer.snapshot()
+            assertEquals("$name buffer text", "prompt$ ", snapAfter.text)
+            assertFalse("$name truncated should reset", snapAfter.truncated)
+            assertEquals("$name droppedBytes should reset", 0L, snapAfter.droppedBytes)
+            assertEquals("$name droppedLines should reset", 0L, snapAfter.droppedLines)
+            assertEquals("$name clipboard counter preserved", 1, snapAfter.strippedClipboardRequests)
+            assertEquals("$name link counter preserved", 1, snapAfter.strippedLinks)
+            assertTrue(
+                "$name control counter preserved and incremented",
+                snapAfter.strippedControlSequences > controlsBefore,
+            )
+        }
+
+        // Non-full erase sequences must not trigger clearScreen.
+        val partial = sanitizeTerminalOutput("before\u001B[0Jmid\u001B[1Jafter\u001B[?2Jend")
+        assertFalse(partial.clearScreen)
+        assertEquals("beforemidafterend", partial.text)
+    }
+
+    @Test
+    fun clearBufferClearsOnlyTargetSession() {
+        val manager = TerminalWorkspaceManager(maxBytesPerSession = 64, maxLinesPerSession = 3)
+        manager.openSession(identity("A1", "prof-a", "Host A", "One"))
+        manager.openSession(identity("B1", "prof-b", "Host B", "Two"))
+        manager.markActive("A1")
+        manager.markActive("B1")
+
+        manager.appendOutput("A1", "\u001B]52;c;abcd\u0007l1\nl2\nl3\nl4\nl5\n")
+        manager.appendOutput("B1", "keep-me\n")
+
+        val stateBefore = manager.snapshot()
+        assertTrue(stateBefore.sessions.first { it.identity.sessionId == "A1" }.buffer.truncated)
+        assertEquals("keep-me\n", stateBefore.sessions.first { it.identity.sessionId == "B1" }.buffer.text)
+
+        val stateAfter = manager.clearBuffer("A1")
+        val a1 = stateAfter.sessions.first { it.identity.sessionId == "A1" }
+        val b1 = stateAfter.sessions.first { it.identity.sessionId == "B1" }
+
+        assertEquals("", a1.buffer.text)
+        assertFalse(a1.buffer.truncated)
+        assertEquals(0L, a1.buffer.droppedBytes)
+        assertEquals(0L, a1.buffer.droppedLines)
+        assertEquals(1, a1.buffer.strippedClipboardRequests)
+
+        assertEquals("keep-me\n", b1.buffer.text)
+
+        // Missing session id is a safe no-op.
+        val unchanged = manager.clearBuffer("missing")
+        assertEquals("keep-me\n", unchanged.sessions.first { it.identity.sessionId == "B1" }.buffer.text)
+    }
 }

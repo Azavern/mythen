@@ -1,6 +1,6 @@
 # Mythen working state
 
-Updated 2026-12-24 · Phase 03 pushed (`ebedc17`) · Phase 04 verified on owner VPS and phone
+Updated 2026-12-24 · Phase 03 (`ebedc17`) & Phase 04 (`fb4993e`) pushed · UX & 4-option sign-in polish verified
 
 ## 1. Resume here
 
@@ -91,8 +91,8 @@ See [phase-03-ssh.md](../implementation/phase-03-ssh.md). `agy` took over Phase 
 
 See [phase-04-terminal.md](../implementation/phase-04-terminal.md). Phase 03 was committed and pushed at `ebedc17`. Matrix rows `FR-011`, `FR-012`, and `FR-013` are now `IMPLEMENTED` (7 `VERIFIED`, 8 `IMPLEMENTED`, 45 `PLANNED`).
 
-- [VERIFIED: `.\gradlew.bat :core:test --offline --no-daemon`, 2026-12-24] 45/45 JUnit 4 tests passed (including 8 Phase 04 tests covering `tests/fixtures/switch_during_paste.json` across all 3 `SessionLayout` modes, >512 KiB flood isolation, `SEC-007` sanitization, special keys, resize coalescing, backpressure, and backward-compatible layout persistence).
+- [VERIFIED: `.\gradlew.bat :core:test --offline --no-daemon`, 2026-12-24] 49/49 JUnit 4 tests passed (including `switch_during_paste.json` across all 3 `SessionLayout` modes, >512 KiB flood isolation, `SEC-007` sanitization, ANSI `clear` / `clearBuffer`, special keys, resize coalescing, backpressure, layout persistence, and `savedKeyUri` round-trip/legacy JSON).
 - [VERIFIED: `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon`, 2026-12-24] `BUILD SUCCESSFUL`; `lintDebug` passed with zero errors; `check-docs.mjs --phases` and `--reverse` passed.
-- [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Install `Success`, cold launch `4833 ms`, zero `logcat` errors.
-- [VERIFIED: owner real-VPS physical-phone check, 2026-12-24] Owner completed interactive 6-step walkthrough (2 terminals, special keys, paste preview/cancel and frozen-on-switch, all 3 `UI-06` switcher layouts with host privacy eye toggle, and read-only disconnect without affecting the sibling terminal). No host/IP/credentials/output recorded.
+- [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Install `Success`, cold launch `4048 ms`, zero `logcat` errors; lock screen screenshot inspected crisp (`FLAG_SECURE` relaxed only in debuggable builds; release builds remain protected under `SEC-005`).
+- [VERIFIED: owner real-VPS physical-phone check, 2026-12-24] Owner verified the 6-step Phase 04 walkthrough plus all 5 follow-up UX improvements (`clear` + Clear shortcut, `+ New terminal` numbering, `Disconnect & remove` / `Remove session`, saved SAF key location, ready-to-paste `authorized_keys` command) and the redesigned 4-option `Try another way` sign-in UI. No host/IP/credentials/output recorded.
 - [UNTESTED] Shell-only account, 200% font scale, TalkBack, and two-host 10-command outage isolation remain open before promoting `FR-011`, `FR-012`, and `FR-013` from `IMPLEMENTED` to `VERIFIED`.

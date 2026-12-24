@@ -25,10 +25,12 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.ContentPasteOff
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.HistoryToggleOff
@@ -86,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.mythen.core.SessionLayout
+import com.mythen.core.ssh.SshProfile
 import com.mythen.core.terminal.PendingPaste
 import com.mythen.core.terminal.SpecialKey
 import com.mythen.core.terminal.TerminalSessionSnapshot
@@ -171,6 +174,14 @@ private fun extractInsertedAsciiLetter(previous: String, updated: String): Char?
     return if (ch in 'a'..'z' || ch in 'A'..'Z') ch.lowercaseChar() else null
 }
 
+private fun TerminalStatus.isLive(): Boolean =
+    this == TerminalStatus.ACTIVE || this == TerminalStatus.OPENING
+
+private fun TerminalStatus.isFinished(): Boolean =
+    this == TerminalStatus.DISCONNECTED ||
+        this == TerminalStatus.ENDED ||
+        this == TerminalStatus.FAILED
+
 /**
  * UI-06: 3-layout session switcher (grouped panel, quick tabs, persistent list).
  * Keeps host addresses hidden by default to match WorkspaceScreen and ProfileListScreen.
@@ -182,6 +193,10 @@ internal fun SessionSwitcherSection(
     onSelectLayout: (SessionLayout) -> Unit,
     onSelectSession: (String) -> Unit,
     modifier: Modifier = Modifier,
+    connectedProfiles: List<SshProfile> = emptyList(),
+    onNewTerminal: ((SshProfile) -> Unit)? = null,
+    onDisconnectSession: ((String) -> Unit)? = null,
+    onRemoveSession: ((String) -> Unit)? = null,
 ) {
     var revealedProfileIds by rememberSaveable(
         stateSaver = listSaver(
@@ -189,6 +204,26 @@ internal fun SessionSwitcherSection(
             restore = { it.toSet() },
         ),
     ) { mutableStateOf(emptySet<String>()) }
+    var showServerPicker by remember { mutableStateOf(false) }
+    var disconnectTargetId by remember { mutableStateOf<String?>(null) }
+
+    val disconnectTarget = remember(disconnectTargetId, workspaceState.sessions) {
+        disconnectTargetId?.let { targetId ->
+            workspaceState.sessions.firstOrNull { it.identity.sessionId == targetId }
+        }
+    }
+
+    LaunchedEffect(disconnectTarget?.status) {
+        if (disconnectTargetId != null && (disconnectTarget == null || !disconnectTarget.status.isLive())) {
+            disconnectTargetId = null
+        }
+    }
+
+    LaunchedEffect(connectedProfiles.size) {
+        if (showServerPicker && connectedProfiles.size <= 1) {
+            showServerPicker = false
+        }
+    }
 
     val allProfileIds = remember(workspaceState.sessions) {
         workspaceState.sessions.map { it.identity.profileId }.toSet()
@@ -202,6 +237,13 @@ internal fun SessionSwitcherSection(
             revealedProfileIds + profileId
         }
     }
+
+    val onRequestDisconnect: ((String) -> Unit)? =
+        if (onDisconnectSession != null || onRemoveSession != null) {
+            { sessionId -> disconnectTargetId = sessionId }
+        } else {
+            null
+        }
 
     val layoutOptions = remember(labels) {
         listOf(
@@ -233,6 +275,20 @@ internal fun SessionSwitcherSection(
             },
         )
 
+        if (connectedProfiles.isNotEmpty() && onNewTerminal != null) {
+            SecondaryTonalButton(
+                text = labels.newTerminal,
+                icon = Icons.Rounded.Add,
+                onClick = {
+                    if (connectedProfiles.size == 1) {
+                        onNewTerminal(connectedProfiles.first())
+                    } else {
+                        showServerPicker = true
+                    }
+                },
+            )
+        }
+
         SegmentedChipRow(
             options = layoutOptions,
             selected = workspaceState.layout,
@@ -250,6 +306,8 @@ internal fun SessionSwitcherSection(
                     labels = labels,
                     onToggleProfileVisibility = toggleProfileVisibility,
                     onSelectSession = onSelectSession,
+                    onRequestDisconnect = onRequestDisconnect,
+                    onRemoveSession = onRemoveSession,
                 )
                 SessionLayout.QUICK_TABS -> QuickTabsSessions(
                     sessions = workspaceState.sessions,
@@ -258,6 +316,8 @@ internal fun SessionSwitcherSection(
                     labels = labels,
                     onToggleProfileVisibility = toggleProfileVisibility,
                     onSelectSession = onSelectSession,
+                    onRequestDisconnect = onRequestDisconnect,
+                    onRemoveSession = onRemoveSession,
                 )
                 SessionLayout.PERSISTENT_LIST -> PersistentListSessions(
                     sessions = workspaceState.sessions,
@@ -266,6 +326,77 @@ internal fun SessionSwitcherSection(
                     labels = labels,
                     onToggleProfileVisibility = toggleProfileVisibility,
                     onSelectSession = onSelectSession,
+                    onRequestDisconnect = onRequestDisconnect,
+                    onRemoveSession = onRemoveSession,
+                )
+            }
+        }
+    }
+
+    if (showServerPicker && connectedProfiles.size > 1 && onNewTerminal != null) {
+        ChooseServerForTerminalDialog(
+            profiles = connectedProfiles,
+            labels = labels,
+            onSelectProfile = { profile ->
+                showServerPicker = false
+                onNewTerminal(profile)
+            },
+            onDismiss = { showServerPicker = false },
+        )
+    }
+
+    if (disconnectTarget != null && disconnectTarget.status.isLive()) {
+        DisconnectSessionDialog(
+            session = disconnectTarget,
+            labels = labels,
+            onDisconnectAndRemove = {
+                val targetId = disconnectTarget.identity.sessionId
+                disconnectTargetId = null
+                onDisconnectSession?.invoke(targetId)
+                onRemoveSession?.invoke(targetId)
+            },
+            onKeepReadOnly = {
+                val targetId = disconnectTarget.identity.sessionId
+                disconnectTargetId = null
+                onDisconnectSession?.invoke(targetId)
+            },
+            onDismiss = { disconnectTargetId = null },
+        )
+    }
+}
+
+@Composable
+private fun SessionRowActionButton(
+    session: TerminalSessionSnapshot,
+    labels: TerminalLabels,
+    onRequestDisconnect: ((String) -> Unit)?,
+    onRemoveSession: ((String) -> Unit)?,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    when {
+        session.status.isLive() && onRequestDisconnect != null -> {
+            IconButton(
+                onClick = { onRequestDisconnect(session.identity.sessionId) },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = labels.disconnect,
+                    tint = semantic.subtleText,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        session.status.isFinished() && onRemoveSession != null -> {
+            IconButton(
+                onClick = { onRemoveSession(session.identity.sessionId) },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = labels.removeSessionContentDescription,
+                    tint = semantic.danger,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -307,6 +438,8 @@ private fun GroupedPanelSessions(
     labels: TerminalLabels,
     onToggleProfileVisibility: (String) -> Unit,
     onSelectSession: (String) -> Unit,
+    onRequestDisconnect: ((String) -> Unit)?,
+    onRemoveSession: ((String) -> Unit)?,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
     val grouped = remember(sessions) { sessions.groupBy { it.identity.profileId } }
@@ -370,6 +503,8 @@ private fun GroupedPanelSessions(
                             isSelected = isSelected,
                             labels = labels,
                             onClick = { onSelectSession(session.identity.sessionId) },
+                            onRequestDisconnect = onRequestDisconnect,
+                            onRemoveSession = onRemoveSession,
                         )
                     }
                 }
@@ -384,6 +519,8 @@ private fun GroupedSessionItem(
     isSelected: Boolean,
     labels: TerminalLabels,
     onClick: () -> Unit,
+    onRequestDisconnect: ((String) -> Unit)?,
+    onRemoveSession: ((String) -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = MythenThemeDefaults.semanticColors
@@ -429,6 +566,12 @@ private fun GroupedSessionItem(
                         modifier = Modifier.size(18.dp),
                     )
                 }
+                SessionRowActionButton(
+                    session = session,
+                    labels = labels,
+                    onRequestDisconnect = onRequestDisconnect,
+                    onRemoveSession = onRemoveSession,
+                )
             }
 
             Text(
@@ -452,6 +595,8 @@ private fun QuickTabsSessions(
     labels: TerminalLabels,
     onToggleProfileVisibility: (String) -> Unit,
     onSelectSession: (String) -> Unit,
+    onRequestDisconnect: ((String) -> Unit)?,
+    onRemoveSession: ((String) -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = MythenThemeDefaults.semanticColors
@@ -536,11 +681,24 @@ private fun QuickTabsSessions(
             border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.35f)),
             contentSpacing = MythenSpacing.sm,
         ) {
-            Text(
-                text = activeSession.identity.taskLabel,
-                style = MaterialTheme.typography.titleMedium,
-                color = scheme.onSurface,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+            ) {
+                Text(
+                    text = activeSession.identity.taskLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                SessionRowActionButton(
+                    session = activeSession,
+                    labels = labels,
+                    onRequestDisconnect = onRequestDisconnect,
+                    onRemoveSession = onRemoveSession,
+                )
+            }
             Text(
                 text = "${labels.hostGroupFormat(activeSession.identity.hostLabel)} · ${labels.accountPrefix}: ${activeSession.identity.account}",
                 style = MaterialTheme.typography.bodySmall,
@@ -576,6 +734,8 @@ private fun PersistentListSessions(
     labels: TerminalLabels,
     onToggleProfileVisibility: (String) -> Unit,
     onSelectSession: (String) -> Unit,
+    onRequestDisconnect: ((String) -> Unit)?,
+    onRemoveSession: ((String) -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = MythenThemeDefaults.semanticColors
@@ -620,6 +780,12 @@ private fun PersistentListSessions(
                             modifier = Modifier.size(18.dp),
                         )
                     }
+                    SessionRowActionButton(
+                        session = session,
+                        labels = labels,
+                        onRequestDisconnect = onRequestDisconnect,
+                        onRemoveSession = onRemoveSession,
+                    )
                 }
 
                 Text(
@@ -701,15 +867,32 @@ internal fun TerminalScreen(
     onDismissAlert: () -> Unit,
     onResize: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
+    connectedProfiles: List<SshProfile> = emptyList(),
+    onNewTerminal: ((SshProfile) -> Unit)? = null,
+    onClearTerminal: () -> Unit = {},
+    onDisconnectSession: ((String) -> Unit)? = null,
+    onDisconnectAndRemove: () -> Unit = {},
+    onRemoveSession: (String) -> Unit = {},
 ) {
     val semantic = MythenThemeDefaults.semanticColors
     val scheme = MaterialTheme.colorScheme
     val canSend = session.status == TerminalStatus.ACTIVE && !session.inputPaused
+    val currentConnectedProfile = if (onNewTerminal != null) {
+        connectedProfiles.firstOrNull { it.id == session.identity.profileId }
+    } else {
+        null
+    }
 
     var autoScroll by rememberSaveable { mutableStateOf(true) }
     var ctrlArmed by rememberSaveable(session.identity.sessionId) { mutableStateOf(false) }
     var showSwitcherSheet by remember { mutableStateOf(false) }
     var showDisconnectDialog by remember(session.identity.sessionId) { mutableStateOf(false) }
+
+    LaunchedEffect(session.status) {
+        if (showDisconnectDialog && !session.status.isLive()) {
+            showDisconnectDialog = false
+        }
+    }
 
     val statusInfo = statusPresentation(session.status, labels)
     val totalSanitized = session.buffer.strippedClipboardRequests +
@@ -741,6 +924,15 @@ internal fun TerminalScreen(
         backLabel = labels.back,
         showDivider = true,
         actions = {
+            if (currentConnectedProfile != null && onNewTerminal != null) {
+                IconButton(onClick = { onNewTerminal(currentConnectedProfile) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = labels.newTerminal,
+                        tint = scheme.onBackground,
+                    )
+                }
+            }
             IconButton(onClick = { showSwitcherSheet = true }) {
                 Icon(
                     imageVector = Icons.Rounded.SwapHoriz,
@@ -748,12 +940,22 @@ internal fun TerminalScreen(
                     tint = scheme.onBackground,
                 )
             }
-            IconButton(onClick = { showDisconnectDialog = true }) {
-                Icon(
-                    imageVector = Icons.Rounded.LinkOff,
-                    contentDescription = labels.disconnect,
-                    tint = semantic.danger,
-                )
+            if (session.status.isLive()) {
+                IconButton(onClick = { showDisconnectDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.LinkOff,
+                        contentDescription = labels.disconnect,
+                        tint = semantic.danger,
+                    )
+                }
+            } else {
+                IconButton(onClick = { onRemoveSession(session.identity.sessionId) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = labels.removeSessionContentDescription,
+                        tint = semantic.danger,
+                    )
+                }
             }
         },
         scrollable = false,
@@ -787,9 +989,7 @@ internal fun TerminalScreen(
             )
         }
 
-        val hasBanners = session.status == TerminalStatus.DISCONNECTED ||
-            session.status == TerminalStatus.ENDED ||
-            (session.status == TerminalStatus.FAILED && session.lastError != null) ||
+        val hasBanners = session.status.isFinished() ||
             session.buffer.truncated ||
             totalSanitized > 0 ||
             session.inputPaused ||
@@ -800,26 +1000,60 @@ internal fun TerminalScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 160.dp)
+                    .heightIn(max = 184.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs + 2.dp),
             ) {
-                if (session.status == TerminalStatus.DISCONNECTED || session.status == TerminalStatus.ENDED) {
-                    StatusBanner(
-                        text = labels.readOnlyNotice,
-                        icon = Icons.Rounded.Info,
-                        tone = StatusTone.WARNING,
-                        politeLiveRegion = true,
-                    )
-                }
-                val lastError = session.lastError
-                if (session.status == TerminalStatus.FAILED && lastError != null) {
-                    StatusBanner(
-                        text = labels.errorText(lastError),
-                        icon = Icons.Rounded.ErrorOutline,
-                        tone = StatusTone.DANGER,
-                        politeLiveRegion = true,
-                    )
+                if (session.status.isFinished()) {
+                    val lastError = session.lastError
+                    val isFailure = session.status == TerminalStatus.FAILED && lastError != null
+                    val bannerText = if (isFailure) labels.errorText(lastError) else labels.readOnlyNotice
+                    val bannerContainer = if (isFailure) semantic.dangerContainer else semantic.warningContainer
+                    val bannerIcon = if (isFailure) Icons.Rounded.ErrorOutline else Icons.Rounded.Info
+                    val bannerTint = if (isFailure) semantic.danger else semantic.warning
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = false) {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                        color = bannerContainer,
+                        border = BorderStroke(1.dp, bannerTint.copy(alpha = 0.45f)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(
+                                horizontal = MythenSpacing.md,
+                                vertical = MythenSpacing.sm,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm + 2.dp),
+                            ) {
+                                Icon(
+                                    imageVector = bannerIcon,
+                                    contentDescription = null,
+                                    tint = bannerTint,
+                                    modifier = Modifier
+                                        .padding(top = 1.dp)
+                                        .size(18.dp),
+                                )
+                                Text(
+                                    text = bannerText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurface,
+                                )
+                            }
+                            QuietTextButton(
+                                text = labels.removeSession,
+                                icon = Icons.Rounded.DeleteOutline,
+                                contentColor = semantic.danger,
+                                onClick = { onRemoveSession(session.identity.sessionId) },
+                            )
+                        }
+                    }
                 }
                 if (session.buffer.truncated) {
                     StatusBanner(
@@ -907,6 +1141,10 @@ internal fun TerminalScreen(
                 ctrlArmed = false
                 onRequestPaste()
             },
+            onClearTerminal = {
+                ctrlArmed = false
+                onClearTerminal()
+            },
         )
 
         // IME input composer
@@ -957,85 +1195,220 @@ internal fun TerminalScreen(
                         showSwitcherSheet = false
                         onSelectSession(targetId)
                     },
+                    connectedProfiles = connectedProfiles,
+                    onNewTerminal = onNewTerminal?.let { callback ->
+                        { profile ->
+                            showSwitcherSheet = false
+                            callback(profile)
+                        }
+                    },
+                    onDisconnectSession = { id ->
+                        if (onDisconnectSession != null) {
+                            onDisconnectSession(id)
+                        } else if (id == session.identity.sessionId) {
+                            onDisconnect()
+                        }
+                    },
+                    onRemoveSession = { id ->
+                        if (id == session.identity.sessionId) {
+                            showSwitcherSheet = false
+                        }
+                        onRemoveSession(id)
+                    },
                 )
             }
         }
     }
 
-    if (showDisconnectDialog) {
-        AlertDialog(
-            onDismissRequest = { showDisconnectDialog = false },
-            title = {
-                Text(
-                    text = labels.disconnectDialogTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.semantics { heading() },
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-                ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(MythenSpacing.controlRadius),
-                        color = semantic.surfaceCode,
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(MythenSpacing.md),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = session.identity.taskLabel,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = scheme.onSurface,
-                            )
-                            Text(
-                                text = "${session.identity.hostLabel} · ${labels.accountPrefix}: ${session.identity.account}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = semantic.subtleText,
-                            )
-                        }
-                    }
-                    Text(
-                        text = labels.disconnectDialogBody,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurface,
-                    )
-                    Text(
-                        text = labels.temporaryHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = semantic.subtleText,
-                    )
+    if (showDisconnectDialog && session.status.isLive()) {
+        DisconnectSessionDialog(
+            session = session,
+            labels = labels,
+            onDisconnectAndRemove = {
+                if (showDisconnectDialog) {
+                    showDisconnectDialog = false
+                    onDisconnectAndRemove()
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (showDisconnectDialog) {
-                            showDisconnectDialog = false
-                            onDisconnect()
-                        }
-                    },
-                ) {
-                    Text(
-                        text = labels.confirmDisconnect,
-                        color = semantic.danger,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+            onKeepReadOnly = {
+                if (showDisconnectDialog) {
+                    showDisconnectDialog = false
+                    onDisconnect()
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showDisconnectDialog = false }) {
-                    Text(
-                        text = labels.cancel,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            },
+            onDismiss = { showDisconnectDialog = false },
         )
     }
+}
+
+@Composable
+private fun ChooseServerForTerminalDialog(
+    profiles: List<SshProfile>,
+    labels: TerminalLabels,
+    onSelectProfile: (SshProfile) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val scheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = labels.chooseServerForTerminal,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+            ) {
+                profiles.forEach { profile ->
+                    Surface(
+                        onClick = { onSelectProfile(profile) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = MythenSpacing.minTouch),
+                        shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                        color = semantic.surfaceSubtle,
+                        border = BorderStroke(1.dp, semantic.borderSubtle),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(MythenSpacing.md),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(36.dp),
+                                shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                                color = semantic.accentContainer,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Dns,
+                                        contentDescription = null,
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = profile.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${labels.accountPrefix}: ${profile.target.account}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = semantic.subtleText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = labels.cancel,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun DisconnectSessionDialog(
+    session: TerminalSessionSnapshot,
+    labels: TerminalLabels,
+    onDisconnectAndRemove: () -> Unit,
+    onKeepReadOnly: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val scheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = labels.disconnectDialogTitle,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                    color = semantic.surfaceCode,
+                ) {
+                    Column(
+                        modifier = Modifier.padding(MythenSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = session.identity.taskLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = "${session.identity.hostLabel} · ${labels.accountPrefix}: ${session.identity.account}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.subtleText,
+                        )
+                    }
+                }
+                Text(
+                    text = labels.disconnectDialogBody,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = labels.temporaryHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = semantic.subtleText,
+                )
+            }
+        },
+        confirmButton = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+            ) {
+                SecondaryTonalButton(
+                    text = labels.disconnectAndRemove,
+                    icon = Icons.Rounded.DeleteOutline,
+                    containerColor = semantic.dangerContainer,
+                    contentColor = semantic.danger,
+                    onClick = onDisconnectAndRemove,
+                )
+                SecondaryTonalButton(
+                    text = labels.keepReadOnly,
+                    icon = Icons.Rounded.LinkOff,
+                    onClick = onKeepReadOnly,
+                )
+                QuietTextButton(
+                    text = labels.cancel,
+                    onClick = onDismiss,
+                )
+            }
+        },
+    )
 }
 
 @Composable
@@ -1304,6 +1677,7 @@ private fun SpecialKeyBar(
     onToggleCtrl: () -> Unit,
     onSendSpecialKey: (SpecialKey) -> Unit,
     onRequestPaste: () -> Unit,
+    onClearTerminal: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -1367,6 +1741,12 @@ private fun SpecialKeyBar(
             label = labels.keyPaste,
             enabled = enabled,
             onClick = onRequestPaste,
+        )
+        TerminalKeyChip(
+            label = labels.clearScreen,
+            enabled = true,
+            contentDescription = labels.clearScreenContentDescription,
+            onClick = onClearTerminal,
         )
     }
 }

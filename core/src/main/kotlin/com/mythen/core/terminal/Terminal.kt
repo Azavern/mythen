@@ -81,6 +81,7 @@ data class SanitizedOutput(
     val strippedClipboardRequests: Int,
     val strippedLinks: Int,
     val strippedControlSequences: Int,
+    val clearScreen: Boolean = false,
 )
 
 /**
@@ -95,6 +96,7 @@ fun sanitizeTerminalOutput(raw: String): SanitizedOutput {
     var clipboardRequests = 0
     var links = 0
     var controls = 0
+    var clearScreen = false
     var i = 0
     val n = raw.length
 
@@ -158,9 +160,26 @@ fun sanitizeTerminalOutput(raw: String): SanitizedOutput {
 
     fun consumeCsi(startIndex: Int): Int {
         var idx = startIndex
+        val paramStart = idx
         while (idx < n && raw[idx].code in 0x30..0x3F) idx++
+        val paramEnd = idx
+        val intermediateStart = idx
         while (idx < n && raw[idx].code in 0x20..0x2F) idx++
-        if (idx < n && raw[idx].code in 0x40..0x7E) idx++
+        val intermediateEnd = idx
+        val finalByte = if (idx < n && raw[idx].code in 0x40..0x7E) {
+            raw[idx].also { idx++ }
+        } else {
+            null
+        }
+        if (finalByte == 'J' && intermediateStart == intermediateEnd) {
+            val params = raw.substring(paramStart, paramEnd)
+            if (params.all { it in '0'..'9' || it == ';' } &&
+                params.split(';').any { it == "2" || it == "3" }
+            ) {
+                clearScreen = true
+                out.setLength(0)
+            }
+        }
         controls++
         return idx
     }
@@ -176,6 +195,12 @@ fun sanitizeTerminalOutput(raw: String): SanitizedOutput {
                     when (raw[i + 1]) {
                         ']' -> i = consumeOsc(i + 2)
                         '[' -> i = consumeCsi(i + 2)
+                        'c' -> {
+                            clearScreen = true
+                            out.setLength(0)
+                            controls++
+                            i += 2
+                        }
                         'P', 'X', '^', '_' -> {
                             controls++
                             i = skipStringTerminated(i + 2)
@@ -227,6 +252,7 @@ fun sanitizeTerminalOutput(raw: String): SanitizedOutput {
         strippedClipboardRequests = clipboardRequests,
         strippedLinks = links,
         strippedControlSequences = controls,
+        clearScreen = clearScreen,
     )
 }
 
@@ -274,11 +300,24 @@ class BoundedTerminalBuffer(
     val text: String
         get() = content.toString()
 
+    fun clearDisplay() {
+        content.setLength(0)
+        byteCount = 0
+        newlineCount = 0
+        droppedBytes = 0L
+        droppedLines = 0L
+        truncated = false
+    }
+
     fun appendRaw(raw: String): SanitizedOutput {
         val sanitized = sanitizeTerminalOutput(raw)
         strippedClipboardRequests += sanitized.strippedClipboardRequests
         strippedLinks += sanitized.strippedLinks
         strippedControlSequences += sanitized.strippedControlSequences
+
+        if (sanitized.clearScreen) {
+            clearDisplay()
+        }
 
         val clean = sanitized.text
         if (clean.isNotEmpty()) {
@@ -582,6 +621,12 @@ class TerminalWorkspaceManager(
     fun appendOutput(sessionId: String, raw: String): SanitizedOutput {
         val record = sessions[sessionId] ?: return SanitizedOutput("", 0, 0, 0)
         return record.buffer.appendRaw(raw)
+    }
+
+    @Synchronized
+    fun clearBuffer(sessionId: String): TerminalWorkspaceState {
+        sessions[sessionId]?.buffer?.clearDisplay()
+        return buildSnapshot()
     }
 
     @Synchronized

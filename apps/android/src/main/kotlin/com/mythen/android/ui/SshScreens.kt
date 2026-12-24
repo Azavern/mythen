@@ -3,7 +3,15 @@ package com.mythen.android.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -27,6 +36,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
@@ -34,10 +45,13 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
@@ -48,16 +62,20 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +98,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -1097,6 +1116,15 @@ private fun PinCodeBlock(label: String, pin: HostPin) {
     )
 }
 
+private val strictEcdsaPublicKeyPattern = Regex("^ecdsa-sha2-nistp256 [A-Za-z0-9+/=]+$")
+
+private fun buildAuthorizedKeysCommand(publicKey: String): String? {
+    val trimmed = publicKey.trim()
+    if (!strictEcdsaPublicKeyPattern.matches(trimmed)) return null
+    return "mkdir -p ~/.ssh && chmod 700 ~/.ssh && grep -qxF '$trimmed' ~/.ssh/authorized_keys 2>/dev/null || printf '%s\\n' '$trimmed' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignInSection(
     view: ProfileView,
@@ -1104,119 +1132,294 @@ private fun SignInSection(
     actions: SshActions,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
+    val context = LocalContext.current
+    val clipboard = remember(context) {
+        context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    }
     val id = view.profile.id
-    var method by remember(id) { mutableStateOf(LoginMethod.DEVICE) }
+    val savedKeyUri = view.profile.savedKeyUri
+    val hasSavedKey = !savedKeyUri.isNullOrBlank()
+    val hasDeviceKey = view.hasDeviceKey
+    val hasQuickSignIn = hasSavedKey || hasDeviceKey
+
+    var method by remember(id) {
+        mutableStateOf(if (hasQuickSignIn) LoginMethod.QUICK else LoginMethod.DEVICE)
+    }
+    var showMethodSheet by remember(id) { mutableStateOf(false) }
+    var quickShowPassphrase by remember(id) { mutableStateOf(false) }
+    var showSavedPin by remember(id) { mutableStateOf(false) }
     var passphrase by remember(id) { mutableStateOf("") }
     var passphraseVisible by remember(id) { mutableStateOf(false) }
     var password by remember(id) { mutableStateOf("") }
     var passwordVisible by remember(id) { mutableStateOf(false) }
+
+    LaunchedEffect(hasQuickSignIn) {
+        if (!hasQuickSignIn && method == LoginMethod.QUICK) {
+            method = LoginMethod.DEVICE
+        }
+    }
 
     OnPause {
         passphrase = ""
         password = ""
         passphraseVisible = false
         passwordVisible = false
+        quickShowPassphrase = false
+        showMethodSheet = false
     }
 
-    SurfaceCard(contentSpacing = MythenSpacing.md) {
-        Text(
-            text = labels.auth,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.semantics { heading() },
-        )
+    val availableMethods = remember(hasQuickSignIn) {
+        buildList {
+            if (hasQuickSignIn) add(LoginMethod.QUICK)
+            add(LoginMethod.DEVICE)
+            add(LoginMethod.FILE)
+            add(LoginMethod.PASSWORD)
+        }
+    }
 
-        SegmentedChipRow(
-            options = listOf(
-                SegmentedOption(LoginMethod.DEVICE, labels.method(LoginMethod.DEVICE)),
-                SegmentedOption(LoginMethod.FILE, labels.method(LoginMethod.FILE)),
-                SegmentedOption(LoginMethod.PASSWORD, labels.method(LoginMethod.PASSWORD)),
-            ),
-            selected = method,
-            onSelect = { next ->
-                if (next != method) {
-                    passphrase = ""
-                    password = ""
-                    passphraseVisible = false
-                    passwordVisible = false
-                    method = next
-                }
-            },
-        )
+    val selectMethod: (LoginMethod) -> Unit = { next ->
+        if (next != method) {
+            passphrase = ""
+            password = ""
+            passphraseVisible = false
+            passwordVisible = false
+            quickShowPassphrase = false
+            method = next
+        }
+        showMethodSheet = false
+    }
 
-        when (method) {
-            LoginMethod.DEVICE -> {
-                var confirmDeleteKey by remember(id) { mutableStateOf(false) }
-                OnPause { confirmDeleteKey = false }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+    AnimatedContent(
+        targetState = method,
+        transitionSpec = {
+            (fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 16 })
+                .togetherWith(fadeOut(tween(120)))
+        },
+        label = "sign-in-method",
+    ) { activeMethod ->
+        when (activeMethod) {
+            LoginMethod.QUICK -> {
+                val useSavedFile = hasSavedKey
+                SurfaceCard(
+                    contentPadding = PaddingValues(MythenSpacing.lg),
+                    contentSpacing = MythenSpacing.md,
                 ) {
-                    StatusPill(
-                        text = labels.keyOnPhoneRecommended,
-                        icon = Icons.Rounded.Key,
-                        tone = StatusTone.SUCCESS,
-                    )
-                }
-
-                Text(
-                    text = labels.deviceNote,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = semantic.subtleText,
-                )
-
-                val pubKey = view.devicePublicKey
-                if (view.hasDeviceKey && !pubKey.isNullOrBlank()) {
-                    Text(
-                        text = labels.enroll,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = semantic.subtleText,
-                    )
-                    CodeBlock(
-                        text = pubKey,
-                        scrollableHorizontally = true,
-                        trailingAction = {
-                            TextButton(
-                                onClick = { actions.copyDevicePublicKey(id) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = CircleShape,
+                            color = semantic.accentContainer,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
+                                    imageVector = Icons.Rounded.Bolt,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.size(4.dp))
-                                Text(
-                                    text = labels.copyPublicKey,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
                                 )
                             }
-                        },
-                    )
-                    if (view.copiedPublicKeyNotice) {
-                        StatusPill(
-                            text = labels.copiedNotice,
-                            icon = Icons.Rounded.CheckCircle,
-                            tone = StatusTone.SUCCESS,
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = labels.method(LoginMethod.QUICK),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            Text(
+                                text = labels.methodSubtitle(
+                                    LoginMethod.QUICK,
+                                    view.profile.savedKeyName,
+                                    hasDeviceKey,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.subtleText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    val keyError = view.importedKeyError
+                    if (useSavedFile && keyError != null && keyError != KeyBoundaryStatus.OK) {
+                        StatusBanner(
+                            text = labels.savedKeyUnavailable,
+                            icon = Icons.Rounded.WarningAmber,
+                            tone = StatusTone.DANGER,
                             politeLiveRegion = true,
                         )
                     }
+
+                    if (useSavedFile) {
+                        AnimatedVisibility(visible = quickShowPassphrase) {
+                            SecretTextField(
+                                value = passphrase,
+                                onValueChange = { passphrase = it },
+                                label = labels.passphraseOptional,
+                                visible = passphraseVisible,
+                                onToggleVisible = { passphraseVisible = !passphraseVisible },
+                                showLabel = labels.showPassword,
+                                hideLabel = labels.hidePassword,
+                            )
+                        }
+                    }
+
                     PrimaryButton(
                         text = labels.connectButton,
-                        onClick = { actions.connectDeviceKey(id) },
+                        onClick = {
+                            if (useSavedFile) {
+                                val chars = if (passphrase.isEmpty()) null else passphrase.toCharArray()
+                                passphrase = ""
+                                passphraseVisible = false
+                                quickShowPassphrase = false
+                                actions.connectImportedKey(id, chars)
+                            } else {
+                                actions.connectDeviceKey(id)
+                            }
+                        },
                     )
-                    DangerTextButton(
-                        text = labels.deleteDeviceKey,
-                        icon = Icons.Rounded.DeleteOutline,
-                        onClick = { confirmDeleteKey = true },
+
+                    if (useSavedFile) {
+                        QuietTextButton(
+                            text = labels.quickEncryptedHint,
+                            onClick = { quickShowPassphrase = !quickShowPassphrase },
+                        )
+                    }
+                }
+            }
+
+            LoginMethod.DEVICE -> {
+                var confirmDeleteKey by remember(id) { mutableStateOf(false) }
+                var showRawPublicKey by remember(id) { mutableStateOf(false) }
+                OnPause { confirmDeleteKey = false }
+
+                SurfaceCard(
+                    contentPadding = PaddingValues(MythenSpacing.lg),
+                    contentSpacing = MythenSpacing.md,
+                ) {
+                    Text(
+                        text = labels.method(LoginMethod.DEVICE),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
                     )
-                } else {
-                    PrimaryButton(
-                        text = labels.generate,
-                        icon = Icons.Rounded.Key,
-                        onClick = { actions.generateDeviceKey(id) },
+                    Text(
+                        text = labels.deviceNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = semantic.subtleText,
                     )
+
+                    val pubKey = view.devicePublicKey
+                    if (view.hasDeviceKey && !pubKey.isNullOrBlank()) {
+                        val enrollCommand = remember(pubKey) { buildAuthorizedKeysCommand(pubKey) }
+                        var cmdCopied by remember(pubKey) { mutableStateOf(false) }
+
+                        if (enrollCommand != null) {
+                            CodeBlock(
+                                label = labels.enrollCommandTitle,
+                                text = enrollCommand,
+                                scrollableHorizontally = true,
+                                trailingAction = {
+                                    TextButton(
+                                        onClick = {
+                                            clipboard?.setPrimaryClip(
+                                                ClipData.newPlainText(
+                                                    "SSH authorized_keys command",
+                                                    enrollCommand,
+                                                ),
+                                            )
+                                            cmdCopied = true
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (cmdCopied) Icons.Rounded.CheckCircle else Icons.Rounded.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.size(4.dp))
+                                        Text(
+                                            text = if (cmdCopied) labels.copiedCommand else labels.copyCommand,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                },
+                            )
+                            Text(
+                                text = labels.enrollCommandHint(view.profile.target.account),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.subtleText,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(MythenSpacing.controlRadius))
+                                .clickable(role = Role.Button) { showRawPublicKey = !showRawPublicKey }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = labels.publicKeyOnlyTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = semantic.subtleText,
+                            )
+                            Icon(
+                                imageVector = if (showRawPublicKey) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = semantic.subtleText,
+                            )
+                        }
+
+                        AnimatedVisibility(visible = showRawPublicKey) {
+                            CodeBlock(
+                                text = pubKey,
+                                scrollableHorizontally = true,
+                                trailingAction = {
+                                    TextButton(
+                                        onClick = { actions.copyDevicePublicKey(id) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.size(4.dp))
+                                        Text(
+                                            text = if (view.copiedPublicKeyNotice) labels.copiedNotice else labels.copyPublicKey,
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+
+                        PrimaryButton(
+                            text = labels.connectButton,
+                            onClick = { actions.connectDeviceKey(id) },
+                        )
+                        DangerTextButton(
+                            text = labels.deleteDeviceKey,
+                            icon = Icons.Rounded.DeleteOutline,
+                            onClick = { confirmDeleteKey = true },
+                        )
+                    } else {
+                        PrimaryButton(
+                            text = labels.generate,
+                            icon = Icons.Rounded.Key,
+                            onClick = { actions.generateDeviceKey(id) },
+                        )
+                    }
                 }
 
                 if (confirmDeleteKey) {
@@ -1248,88 +1451,188 @@ private fun SignInSection(
             }
 
             LoginMethod.FILE -> {
-                Text(
-                    text = labels.file,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = semantic.subtleText,
-                )
-
-                SecondaryTonalButton(
-                    text = labels.pickKeyFile,
-                    icon = Icons.Rounded.UploadFile,
-                    onClick = { actions.requestPickKeyFile(id) },
-                )
-
+                var rememberKeyFile by remember(id) { mutableStateOf(true) }
                 val keyName = view.importedKeyName
-                if (!keyName.isNullOrBlank()) {
-                    StatusPill(
-                        text = keyName,
-                        icon = Icons.Rounded.CheckCircle,
-                        tone = StatusTone.SUCCESS,
+                val hasImportedKey = !keyName.isNullOrBlank()
+                val displayedKeyName = keyName ?: view.profile.savedKeyName
+
+                SurfaceCard(
+                    contentPadding = PaddingValues(MythenSpacing.lg),
+                    contentSpacing = MythenSpacing.md,
+                ) {
+                    Text(
+                        text = labels.method(LoginMethod.FILE),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = labels.file,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = semantic.subtleText,
+                    )
+
+                    SecondaryTonalButton(
+                        text = if (hasImportedKey || hasSavedKey) labels.changeKeyFile else labels.pickKeyFile,
+                        icon = Icons.Rounded.UploadFile,
+                        onClick = { actions.requestPickKeyFile(id, rememberKeyFile) },
+                    )
+
+                    if (!displayedKeyName.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = semantic.success,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = displayedKeyName,
+                                style = MythenMonospaceStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (hasSavedKey) {
+                                TextButton(
+                                    onClick = { actions.forgetSavedKey(id) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = labels.forgetSavedKey,
+                                        color = semantic.danger,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(MythenSpacing.controlRadius))
+                            .toggleable(
+                                value = rememberKeyFile,
+                                role = Role.Checkbox,
+                                onValueChange = { rememberKeyFile = it },
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                    ) {
+                        Checkbox(
+                            checked = rememberKeyFile,
+                            onCheckedChange = null,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = labels.rememberKeyFile,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = labels.rememberKeyFileHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.subtleText,
+                            )
+                        }
+                    }
+
+                    val keyError = view.importedKeyError
+                    if (keyError != null && keyError != KeyBoundaryStatus.OK) {
+                        StatusBanner(
+                            text = labels.keyBoundaryError(keyError),
+                            icon = Icons.Rounded.WarningAmber,
+                            tone = StatusTone.DANGER,
+                            politeLiveRegion = true,
+                        )
+                    }
+
+                    SecretTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        label = labels.passphraseOptional,
+                        visible = passphraseVisible,
+                        onToggleVisible = { passphraseVisible = !passphraseVisible },
+                        showLabel = labels.showPassword,
+                        hideLabel = labels.hidePassword,
+                    )
+
+                    PrimaryButton(
+                        text = labels.connectButton,
+                        enabled = hasImportedKey || hasSavedKey,
+                        onClick = {
+                            val chars = if (passphrase.isEmpty()) null else passphrase.toCharArray()
+                            passphrase = ""
+                            passphraseVisible = false
+                            actions.connectImportedKey(id, chars)
+                        },
                     )
                 }
-
-                val keyError = view.importedKeyError
-                if (keyError != null && keyError != KeyBoundaryStatus.OK) {
-                    StatusBanner(
-                        text = labels.keyBoundaryError(keyError),
-                        icon = Icons.Rounded.WarningAmber,
-                        tone = StatusTone.DANGER,
-                        politeLiveRegion = true,
-                    )
-                }
-
-                SecretTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it },
-                    label = labels.passphraseOptional,
-                    visible = passphraseVisible,
-                    onToggleVisible = { passphraseVisible = !passphraseVisible },
-                    showLabel = labels.showPassword,
-                    hideLabel = labels.hidePassword,
-                )
-
-                PrimaryButton(
-                    text = labels.connectButton,
-                    enabled = !keyName.isNullOrBlank(),
-                    onClick = {
-                        val chars = if (passphrase.isEmpty()) null else passphrase.toCharArray()
-                        passphrase = ""
-                        passphraseVisible = false
-                        actions.connectImportedKey(id, chars)
-                    },
-                )
             }
 
             LoginMethod.PASSWORD -> {
-                StatusBanner(
-                    text = labels.transient,
-                    icon = Icons.Rounded.Info,
-                    tone = StatusTone.ACCENT,
-                )
+                SurfaceCard(
+                    contentPadding = PaddingValues(MythenSpacing.lg),
+                    contentSpacing = MythenSpacing.md,
+                ) {
+                    Text(
+                        text = labels.method(LoginMethod.PASSWORD),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = labels.transient,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = semantic.subtleText,
+                    )
 
-                SecretTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = labels.password,
-                    visible = passwordVisible,
-                    onToggleVisible = { passwordVisible = !passwordVisible },
-                    showLabel = labels.showPassword,
-                    hideLabel = labels.hidePassword,
-                )
+                    SecretTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = labels.password,
+                        visible = passwordVisible,
+                        onToggleVisible = { passwordVisible = !passwordVisible },
+                        showLabel = labels.showPassword,
+                        hideLabel = labels.hidePassword,
+                    )
 
-                PrimaryButton(
-                    text = labels.connectButton,
-                    enabled = password.isNotEmpty(),
-                    onClick = {
-                        val chars = password.toCharArray()
-                        password = ""
-                        passwordVisible = false
-                        actions.connectPassword(id, chars)
-                    },
-                )
+                    PrimaryButton(
+                        text = labels.connectButton,
+                        enabled = password.isNotEmpty(),
+                        onClick = {
+                            val chars = password.toCharArray()
+                            password = ""
+                            passwordVisible = false
+                            actions.connectPassword(id, chars)
+                        },
+                    )
+                }
             }
         }
+    }
+
+    TextButton(
+        onClick = { showMethodSheet = true },
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp),
+    ) {
+        Text(
+            text = labels.tryAnotherWay,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 
     Text(
@@ -1340,8 +1643,121 @@ private fun SignInSection(
     )
 
     view.profile.pin?.let { savedPin ->
-        SurfaceCard(contentPadding = PaddingValues(MythenSpacing.md)) {
-            PinCodeBlock(label = labels.savedPinLabel, pin = savedPin)
+        SurfaceCard(contentPadding = PaddingValues(horizontal = MythenSpacing.md, vertical = MythenSpacing.sm)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 40.dp)
+                    .clickable(role = Role.Button) { showSavedPin = !showSavedPin },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = labels.showSavedFingerprint,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = semantic.subtleText,
+                )
+                Icon(
+                    imageVector = if (showSavedPin) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = semantic.subtleText,
+                )
+            }
+            AnimatedVisibility(visible = showSavedPin) {
+                Box(modifier = Modifier.padding(top = MythenSpacing.xs)) {
+                    PinCodeBlock(label = savedPin.algorithm, pin = savedPin)
+                }
+            }
+        }
+    }
+
+    if (showMethodSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showMethodSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = MythenSpacing.lg)
+                    .padding(bottom = MythenSpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+            ) {
+                Text(
+                    text = labels.chooseSignInMethod,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(bottom = MythenSpacing.sm)
+                        .semantics { heading() },
+                )
+                availableMethods.forEach { option ->
+                    val isSelected = option == method
+                    val optionIcon = when (option) {
+                        LoginMethod.QUICK -> Icons.Rounded.Bolt
+                        LoginMethod.DEVICE -> Icons.Rounded.Key
+                        LoginMethod.FILE -> Icons.Rounded.UploadFile
+                        LoginMethod.PASSWORD -> Icons.Rounded.Password
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .clip(RoundedCornerShape(MythenSpacing.controlRadius))
+                            .clickable(role = Role.Button) { selectMethod(option) }
+                            .padding(horizontal = MythenSpacing.sm, vertical = MythenSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(38.dp),
+                            shape = CircleShape,
+                            color = if (isSelected) semantic.accentContainer else semantic.neutralContainer,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = optionIcon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else semantic.subtleText,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = labels.method(option),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = labels.methodSubtitle(
+                                    option,
+                                    view.profile.savedKeyName,
+                                    hasDeviceKey,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.subtleText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -27,6 +27,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Bridges active SSH connections and [TerminalWorkspaceManager] for Phase 04 temporary
@@ -49,6 +50,7 @@ class AndroidTerminalController(
     private val writerExecutors = ConcurrentHashMap<String, ExecutorService>()
     private val readerThreads = ConcurrentHashMap<String, Thread>()
     private val openThreads = ConcurrentHashMap<String, Thread>()
+    private val profileCounters = ConcurrentHashMap<String, AtomicInteger>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val destroyed = AtomicBoolean(false)
 
@@ -74,11 +76,18 @@ class AndroidTerminalController(
 
     fun openTerminalForProfile(
         profile: SshProfile,
-        taskLabel: String = "Terminal",
+        taskLabel: String? = null,
         cols: Int = DEFAULT_COLS,
         rows: Int = DEFAULT_ROWS,
     ): String? {
         if (destroyed.get() || isLocked()) return null
+
+        val resolvedTaskLabel = if (taskLabel.isNullOrBlank()) {
+            val n = profileCounters.computeIfAbsent(profile.id) { AtomicInteger(0) }.incrementAndGet()
+            "Terminal #$n"
+        } else {
+            taskLabel
+        }
 
         val sessionId = UUID.randomUUID().toString()
         val identity = TerminalSessionIdentity(
@@ -87,7 +96,7 @@ class AndroidTerminalController(
             hostLabel = profile.label,
             destination = "${profile.target.account}@${profile.target.normalizedHost}:${profile.target.port}",
             account = profile.target.account,
-            taskLabel = taskLabel,
+            taskLabel = resolvedTaskLabel,
             remoteId = "pty-${sessionId.take(8)}",
         )
 
@@ -251,6 +260,20 @@ class AndroidTerminalController(
     fun cancelPaste() {
         if (destroyed.get()) return
         emitImmediate(manager.cancelPaste())
+    }
+
+    fun clearTerminal(sessionId: String) {
+        if (destroyed.get()) return
+        val cleared = manager.clearBuffer(sessionId)
+        emitImmediate(cleared)
+        if (isLocked()) return
+        val session = cleared.sessions.find { it.identity.sessionId == sessionId } ?: return
+        if (session.status != TerminalStatus.ACTIVE) return
+        val result = manager.sendSpecialKey(sessionId, SpecialKey.CTRL_L)
+        if (result is SendResult.Accepted) {
+            emitImmediate(manager.snapshot())
+            enqueueWrite(sessionId, result.bytes)
+        }
     }
 
     fun resizeSession(sessionId: String, cols: Int, rows: Int) {

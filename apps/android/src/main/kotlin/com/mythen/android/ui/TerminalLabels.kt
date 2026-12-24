@@ -12,6 +12,7 @@ internal class TerminalLabels(private val id: Boolean) {
     val switchSession = t("Switch session", "Ganti sesi")
     val sessions = t("Active sessions", "Sesi aktif")
     val noSessions = t("No terminal sessions open yet.", "Belum ada sesi terminal yang terbuka.")
+    val chooseServerForTerminal = t("Open new terminal on", "Buka terminal baru di")
 
     // UI-06 layout picker and labels
     val layoutLabel = t("Session layout", "Tata letak sesi")
@@ -74,6 +75,8 @@ internal class TerminalLabels(private val id: Boolean) {
         "Select text in the output pane to copy",
         "Pilih teks di layar output untuk menyalin",
     )
+    val clearScreen = t("Clear", "Bersihkan")
+    val clearScreenContentDescription = t("Clear terminal screen", "Bersihkan layar terminal")
 
     // Input and special keys
     val commandHint = t("Type command or text…", "Ketik perintah atau teks…")
@@ -109,10 +112,14 @@ internal class TerminalLabels(private val id: Boolean) {
     val disconnect = t("Disconnect", "Putuskan")
     val disconnectDialogTitle = t("Disconnect terminal?", "Putuskan terminal?")
     val disconnectDialogBody = t(
-        "This closes the shell channel for the selected session. Because this session is temporary, running work may stop.",
-        "Ini menutup kanal shell untuk sesi yang dipilih. Karena sesi ini sementara, proses yang sedang berjalan dapat berhenti.",
+        "Disconnecting closes the temporary shell process on the VPS, so running work may stop. Choose whether to remove this session from the list or keep its output read-only.",
+        "Memutus koneksi akan menutup proses shell sementara di VPS sehingga pekerjaan yang berjalan dapat berhenti. Pilih untuk menghapus sesi ini dari daftar atau menyimpan outputnya sebagai hanya baca.",
     )
     val confirmDisconnect = t("Disconnect session", "Putuskan sesi")
+    val disconnectAndRemove = t("Disconnect & remove", "Putuskan & hapus")
+    val keepReadOnly = t("Disconnect only (read-only)", "Putuskan saja (hanya baca)")
+    val removeSession = t("Remove session", "Hapus sesi")
+    val removeSessionContentDescription = t("Remove terminal session", "Hapus sesi terminal")
     val cancel = t("Cancel", "Batal")
 
     // Host privacy labels

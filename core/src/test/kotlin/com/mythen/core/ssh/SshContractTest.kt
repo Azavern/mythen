@@ -6,6 +6,7 @@ import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -307,5 +308,82 @@ class SshContractTest {
         assertTrue(unavailable is ProfileStoreResult.Unavailable)
         assertEquals("keystore_locked", (unavailable as ProfileStoreResult.Unavailable).reason)
         assertFalse(store.save(ProfileCatalog(profiles = listOf(p1))))
+    }
+
+    @Test
+    fun savedKeyReferenceRoundTripsClearsAndHandlesLegacyJson() {
+        val storage = FakeProtectedStorage()
+        val store = VersionedSshProfileStore(storage)
+        val uri = "content://com.android.externalstorage.documents/document/primary%3Assh%2Fid_ed25519"
+        val name = "id_ed25519"
+
+        val base = SshProfile(uuid(10), "Saved Key Host", SshTarget("host.example", 22, "ops"), validPinA)
+        assertNull(base.savedKeyUri)
+        assertNull(base.savedKeyName)
+
+        val withKey = base.withSavedKey(uri = uri, name = name)
+        assertEquals(uri, withKey.savedKeyUri)
+        assertEquals(name, withKey.savedKeyName)
+        assertTrue(store.save(ProfileCatalog(profiles = listOf(withKey))))
+
+        val reloaded = store.load() as ProfileStoreResult.Ok
+        val loadedProfile = reloaded.catalog.profiles.single()
+        assertEquals(1, reloaded.catalog.version)
+        assertEquals(uri, loadedProfile.savedKeyUri)
+        assertEquals(name, loadedProfile.savedKeyName)
+
+        val cleared = loadedProfile.withSavedKey(uri = null, name = null)
+        assertNull(cleared.savedKeyUri)
+        assertNull(cleared.savedKeyName)
+        assertTrue(store.save(ProfileCatalog(profiles = listOf(cleared))))
+
+        val reloadedCleared = (store.load() as ProfileStoreResult.Ok).catalog.profiles.single()
+        assertNull(reloadedCleared.savedKeyUri)
+        assertNull(reloadedCleared.savedKeyName)
+
+        // Legacy JSON lacking savedKeyUri/savedKeyName deserializes with null defaults.
+        val legacyJson = """{"version":1,"profiles":[""" +
+            """{"id":"${uuid(11)}","label":"Legacy","target":{"host":"legacy.example","port":22,"account":"ops"}}]}"""
+        storage.primary = legacyJson.toByteArray(Charsets.UTF_8)
+        val legacyLoaded = (store.load() as ProfileStoreResult.Ok).catalog.profiles.single()
+        assertEquals("Legacy", legacyLoaded.label)
+        assertNull(legacyLoaded.savedKeyUri)
+        assertNull(legacyLoaded.savedKeyName)
+    }
+
+    @Test
+    fun sshProfileRejectsInvalidSavedKeyUriAndName() {
+        val target = SshTarget("host.example", 22, "ops")
+        val invalidUris = listOf(
+            "",
+            "   ",
+            "content://example/key\nnext",
+            "content://example/key\u0000",
+            "x".repeat(1025),
+        )
+        for (badUri in invalidUris) {
+            try {
+                SshProfile(uuid(20), "Host", target, validPinA, savedKeyUri = badUri)
+                fail("Expected IllegalArgumentException for savedKeyUri=$badUri")
+            } catch (_: IllegalArgumentException) {
+                // Expected.
+            }
+        }
+
+        val invalidNames = listOf(
+            "",
+            "   ",
+            "key\tname",
+            "key\u0007name",
+            "n".repeat(129),
+        )
+        for (badName in invalidNames) {
+            try {
+                SshProfile(uuid(21), "Host", target, validPinA, savedKeyName = badName)
+                fail("Expected IllegalArgumentException for savedKeyName=$badName")
+            } catch (_: IllegalArgumentException) {
+                // Expected.
+            }
+        }
     }
 }

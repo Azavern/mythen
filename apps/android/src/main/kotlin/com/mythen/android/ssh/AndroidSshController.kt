@@ -1,6 +1,7 @@
 package com.mythen.android.ssh
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -43,7 +44,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class LoginMethod { DEVICE, FILE, PASSWORD }
+enum class LoginMethod { QUICK, DEVICE, FILE, PASSWORD }
 
 enum class ProfileConnectionState {
     DISCONNECTED,
@@ -91,7 +92,8 @@ interface SshActions {
     fun generateDeviceKey(id: String)
     fun deleteDeviceKey(id: String)
     fun copyDevicePublicKey(id: String)
-    fun requestPickKeyFile(id: String)
+    fun requestPickKeyFile(id: String, rememberLocation: Boolean = true)
+    fun forgetSavedKey(id: String)
     fun connectDeviceKey(id: String)
     fun connectImportedKey(id: String, passphrase: CharArray?)
     fun connectPassword(id: String, password: CharArray)
@@ -279,7 +281,7 @@ class AndroidSshController(
     private val isLocked: () -> Boolean,
     private val transport: SshTransport = JschTransport(),
     private val onCopyPublicKey: (String) -> Unit,
-    private val onRequestPickKeyFile: (String) -> Unit,
+    private val onRequestPickKeyFile: (String, Boolean) -> Unit,
     private val onStateChanged: (SshScreenState) -> Unit,
 ) : SshActions {
 
@@ -442,6 +444,7 @@ class AndroidSshController(
         if (destroyed || isLocked()) return
         var cancelCleanup: (() -> Unit)? = null
         var activeConn: SshConnection? = null
+        var releaseSavedKeyUri: String? = null
         val snapshot = synchronized(lock) {
             val existing = views[id] ?: return
             if (storageUnavailable) {
@@ -452,6 +455,10 @@ class AndroidSshController(
             if (!store.save(nextCatalog)) {
                 views[id] = existing.copy(problem = SshProblem.STORAGE)
                 return@synchronized snapshotLocked()
+            }
+            val deletedUri = existing.profile.savedKeyUri
+            if (deletedUri != null && nextCatalog.profiles.none { it.savedKeyUri == deletedUri }) {
+                releaseSavedKeyUri = deletedUri
             }
             catalog = nextCatalog
             cancelCleanup = attempts.remove(id)?.cancel()
@@ -469,6 +476,7 @@ class AndroidSshController(
         runCleanupOffMain {
             cancelCleanup?.invoke()
             activeConn?.close()
+            releaseSavedKeyUri?.let { bestEffortReleasePersistableReadPermission(it) }
             try {
                 DeviceKeys.delete(id)
             } catch (_: Exception) {
@@ -713,18 +721,63 @@ class AndroidSshController(
         emit(snapshot)
     }
 
-    override fun requestPickKeyFile(id: String) {
+    override fun requestPickKeyFile(id: String, rememberLocation: Boolean) {
         if (destroyed || isLocked()) return
         val exists = synchronized(lock) { views.containsKey(id) }
         if (!exists) return
-        onRequestPickKeyFile(id)
+        onRequestPickKeyFile(id, rememberLocation)
+    }
+
+    override fun forgetSavedKey(id: String) {
+        if (destroyed || isLocked()) return
+        val exists = synchronized(lock) { views.containsKey(id) }
+        if (!exists) return
+
+        runOnWorker {
+            var oldUriToRelease: String? = null
+            val after = synchronized(lock) {
+                if (destroyed || isLocked()) return@synchronized null
+                val current = views[id] ?: return@synchronized null
+                val oldUri = current.profile.savedKeyUri
+                if (storageUnavailable) {
+                    views[id] = current.copy(problem = SshProblem.STORAGE)
+                    return@synchronized snapshotLocked()
+                }
+                val updated = current.profile.withSavedKey(null, null)
+                if (oldUri != null || current.profile.savedKeyName != null) {
+                    val nextCatalog = catalog.copy(
+                        profiles = catalog.profiles.map { if (it.id == id) updated else it },
+                    )
+                    if (!store.save(nextCatalog)) {
+                        views[id] = current.copy(problem = SshProblem.STORAGE)
+                        return@synchronized snapshotLocked()
+                    }
+                    catalog = nextCatalog
+                    if (oldUri != null && nextCatalog.profiles.none { it.savedKeyUri == oldUri }) {
+                        oldUriToRelease = oldUri
+                    }
+                }
+                zeroAndRemoveImportedKeyLocked(id)
+                views[id] = current.copy(
+                    profile = updated,
+                    importedKeyName = null,
+                    importedKeyError = null,
+                    problem = null,
+                )
+                snapshotLocked()
+            }
+            oldUriToRelease?.let { bestEffortReleasePersistableReadPermission(it) }
+            if (after != null) emit(after)
+        }
     }
 
     /**
      * Reads a user-picked private key document into bounded transient memory and checks
      * OPENSSH/PEM boundary lines before any SSH handshake (LRN-002, SEC-004).
+     * When [rememberLocation] is true and validation succeeds, stores only the SAF URI
+     * reference and sanitized display name in the encrypted profile catalog.
      */
-    fun onKeyFilePicked(profileId: String, uri: Uri) {
+    fun onKeyFilePicked(profileId: String, uri: Uri, rememberLocation: Boolean = true) {
         if (destroyed || isLocked()) return
         val exists = synchronized(lock) { views.containsKey(profileId) }
         if (!exists) return
@@ -737,31 +790,91 @@ class AndroidSshController(
             } else {
                 validatePrivateKeyBoundary(bytes, MAX_KEY_FILE_BYTES)
             }
-            val after = synchronized(lock) {
-                val current = views[profileId]
-                if (destroyed || isLocked() || current == null) {
-                    bytes?.fill(0)
-                    return@synchronized null
-                }
-                if (status == KeyBoundaryStatus.OK && bytes != null) {
-                    zeroAndRemoveImportedKeyLocked(profileId)
-                    importedKeys[profileId] = bytes
-                    views[profileId] = current.copy(
-                        importedKeyName = displayName,
-                        importedKeyError = null,
-                        problem = null,
-                    )
-                } else {
-                    bytes?.fill(0)
+            if (status != KeyBoundaryStatus.OK || bytes == null) {
+                bytes?.fill(0)
+                val after = synchronized(lock) {
+                    val current = views[profileId]
+                    if (destroyed || isLocked() || current == null) {
+                        return@synchronized null
+                    }
                     zeroAndRemoveImportedKeyLocked(profileId)
                     views[profileId] = current.copy(
                         importedKeyName = null,
                         importedKeyError = status,
                         problem = null,
                     )
+                    snapshotLocked()
                 }
+                if (after != null) emit(after)
+                return@runOnWorker
+            }
+
+            val uriString = uri.toString()
+            val sanitizedName = sanitizeSavedKeyName(displayName)
+            val canPersistLocation = rememberLocation && isValidSavedKeyUri(uriString)
+            var tookPermission = false
+            if (canPersistLocation && !destroyed && !isLocked()) {
+                tookPermission = runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                    true
+                }.getOrDefault(false)
+            }
+
+            var oldUriToRelease: String? = null
+            var newUriToRelease: String? = null
+            val after = synchronized(lock) {
+                val current = views[profileId]
+                if (destroyed || isLocked() || current == null) {
+                    bytes.fill(0)
+                    if (tookPermission && catalog.profiles.none { it.savedKeyUri == uriString }) {
+                        newUriToRelease = uriString
+                    }
+                    return@synchronized null
+                }
+                zeroAndRemoveImportedKeyLocked(profileId)
+                importedKeys[profileId] = bytes
+
+                var updatedProfile = current.profile
+                if (canPersistLocation && !storageUnavailable) {
+                    val previousUri = current.profile.savedKeyUri
+                    if (previousUri != uriString || current.profile.savedKeyName != sanitizedName) {
+                        val candidate = current.profile.withSavedKey(uriString, sanitizedName)
+                        val nextCatalog = catalog.copy(
+                            profiles = catalog.profiles.map { if (it.id == profileId) candidate else it },
+                        )
+                        if (store.save(nextCatalog)) {
+                            catalog = nextCatalog
+                            updatedProfile = candidate
+                            if (previousUri != null &&
+                                previousUri != uriString &&
+                                nextCatalog.profiles.none { it.savedKeyUri == previousUri }
+                            ) {
+                                oldUriToRelease = previousUri
+                            }
+                        } else if (tookPermission &&
+                            previousUri != uriString &&
+                            catalog.profiles.none { it.savedKeyUri == uriString }
+                        ) {
+                            newUriToRelease = uriString
+                        }
+                    }
+                } else if (tookPermission && catalog.profiles.none { it.savedKeyUri == uriString }) {
+                    newUriToRelease = uriString
+                }
+
+                views[profileId] = current.copy(
+                    profile = updatedProfile,
+                    importedKeyName = displayName,
+                    importedKeyError = null,
+                    problem = null,
+                )
                 snapshotLocked()
             }
+            oldUriToRelease?.let { bestEffortReleasePersistableReadPermission(it) }
+            newUriToRelease?.let { bestEffortReleasePersistableReadPermission(it) }
             if (after != null) emit(after)
         }
     }
@@ -784,18 +897,27 @@ class AndroidSshController(
         var passBytes: ByteArray? = null
         try {
             if (destroyed || isLocked()) return
+            var savedKeyUri: String? = null
             val hasValidTarget = synchronized(lock) {
                 val view = views[id] ?: return
                 if (!canConnectLocked(view)) return
                 val stored = importedKeys[id]
-                if (stored == null || stored.isEmpty()) {
-                    views[id] = view.copy(importedKeyError = KeyBoundaryStatus.EMPTY)
-                    false
-                } else {
-                    keyCopy = stored.copyOf()
-                    zeroAndRemoveImportedKeyLocked(id)
-                    views[id] = view.copy(importedKeyName = null, importedKeyError = null)
-                    true
+                when {
+                    stored != null && stored.isNotEmpty() -> {
+                        keyCopy = stored.copyOf()
+                        zeroAndRemoveImportedKeyLocked(id)
+                        views[id] = view.copy(importedKeyName = null, importedKeyError = null)
+                        true
+                    }
+                    view.profile.savedKeyUri != null -> {
+                        savedKeyUri = view.profile.savedKeyUri
+                        views[id] = view.copy(importedKeyError = null)
+                        true
+                    }
+                    else -> {
+                        views[id] = view.copy(importedKeyError = KeyBoundaryStatus.EMPTY)
+                        false
+                    }
                 }
             }
             if (!hasValidTarget) {
@@ -805,12 +927,52 @@ class AndroidSshController(
             if (passphrase != null && passphrase.isNotEmpty()) {
                 passBytes = charArrayToUtf8Bytes(passphrase)
             }
-            val preparedKey = keyCopy ?: return
+            val preparedKey = keyCopy
             keyCopy = null
             val preparedPass = passBytes
             passBytes = null
-            startConnect(id) {
-                SshAuth.Imported(preparedKey, preparedPass)
+            val savedUri = savedKeyUri
+
+            if (preparedKey != null) {
+                startConnect(
+                    id = id,
+                    onAbortBeforeAuth = {
+                        preparedKey.fill(0)
+                        preparedPass?.fill(0)
+                    },
+                ) {
+                    SshAuth.Imported(preparedKey, preparedPass)
+                }
+            } else if (savedUri != null) {
+                startConnect(
+                    id = id,
+                    onAbortBeforeAuth = {
+                        preparedPass?.fill(0)
+                    },
+                ) {
+                    val uri = try {
+                        Uri.parse(savedUri)
+                    } catch (_: Exception) {
+                        preparedPass?.fill(0)
+                        setImportedKeyError(id, KeyBoundaryStatus.EMPTY)
+                        throw SshFailure(SshProblem.INVALID_KEY)
+                    }
+                    val loaded = readBoundedBytes(uri, MAX_KEY_FILE_BYTES)
+                    val status = if (loaded == null) {
+                        KeyBoundaryStatus.EMPTY
+                    } else {
+                        validatePrivateKeyBoundary(loaded, MAX_KEY_FILE_BYTES)
+                    }
+                    if (status != KeyBoundaryStatus.OK || loaded == null) {
+                        loaded?.fill(0)
+                        preparedPass?.fill(0)
+                        setImportedKeyError(id, status)
+                        throw SshFailure(SshProblem.INVALID_KEY)
+                    }
+                    SshAuth.Imported(loaded, preparedPass)
+                }
+            } else {
+                preparedPass?.fill(0)
             }
         } finally {
             passphrase?.fill('\u0000')
@@ -1074,15 +1236,26 @@ class AndroidSshController(
         }
     }
 
-    private fun startConnect(id: String, authFactory: () -> SshAuth) {
+    private fun startConnect(
+        id: String,
+        onAbortBeforeAuth: (() -> Unit)? = null,
+        authFactory: () -> SshAuth,
+    ) {
         val target: SshTarget
         val pin: HostPin
         val attempt = SshAttempt()
         var previousConn: SshConnection? = null
         val start = synchronized(lock) {
-            val view = views[id] ?: return
-            if (!canConnectLocked(view)) return
-            val savedPin = view.profile.pin ?: return
+            val view = views[id]
+            if (view == null || !canConnectLocked(view)) {
+                onAbortBeforeAuth?.invoke()
+                return
+            }
+            val savedPin = view.profile.pin
+            if (savedPin == null) {
+                onAbortBeforeAuth?.invoke()
+                return
+            }
             target = view.profile.target
             pin = savedPin
             previousConn = connections.remove(id)
@@ -1101,15 +1274,17 @@ class AndroidSshController(
             notifyProfileDisconnected(id)
         }
 
-        runOnWorker {
+        runOnWorker(onRejected = onAbortBeforeAuth) {
             previousConn?.close()
             var newConn: SshConnection? = null
             var observedMismatch: HostPin? = null
             var failureReason: SshProblem? = null
             var auth: SshAuth? = null
+            var authFactoryInvoked = false
             try {
                 attempt.check()
                 if (isLocked()) throw SshFailure(SshProblem.CANCELLED)
+                authFactoryInvoked = true
                 auth = authFactory()
                 auth.use { credential ->
                     attempt.check()
@@ -1123,6 +1298,9 @@ class AndroidSshController(
             } catch (_: Exception) {
                 failureReason = SshProblem.INVALID_KEY
             } finally {
+                if (!authFactoryInvoked) {
+                    onAbortBeforeAuth?.invoke()
+                }
                 auth?.close()
             }
 
@@ -1253,12 +1431,47 @@ class AndroidSshController(
         }
     }
 
-    private fun runOnWorker(task: () -> Unit) {
-        if (destroyed) return
+    private fun runOnWorker(onRejected: (() -> Unit)? = null, task: () -> Unit) {
+        if (destroyed) {
+            onRejected?.invoke()
+            return
+        }
         try {
             executor.execute(task)
         } catch (_: Exception) {
             // Executor already shut down during destroy.
+            onRejected?.invoke()
+        }
+    }
+
+    private fun setImportedKeyError(profileId: String, status: KeyBoundaryStatus) {
+        synchronized(lock) {
+            if (destroyed || isLocked()) return
+            val current = views[profileId] ?: return
+            views[profileId] = current.copy(importedKeyError = status)
+        }
+    }
+
+    private fun isValidSavedKeyUri(uriString: String): Boolean =
+        uriString.isNotBlank() &&
+            uriString.length <= MAX_SAVED_KEY_URI_LENGTH &&
+            uriString.none { it.isISOControl() }
+
+    private fun sanitizeSavedKeyName(raw: String): String {
+        val cleaned = raw
+            .filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }
+            .trim()
+            .take(MAX_SAVED_KEY_NAME_LENGTH)
+        return if (cleaned.isNotEmpty()) cleaned else DEFAULT_KEY_DISPLAY_NAME
+    }
+
+    private fun bestEffortReleasePersistableReadPermission(uriString: String) {
+        runCatching {
+            val uri = Uri.parse(uriString)
+            context.contentResolver.releasePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
         }
     }
 
@@ -1337,6 +1550,9 @@ class AndroidSshController(
     companion object {
         private const val MAX_KEY_FILE_BYTES = 32768
         private const val MAX_DISPLAY_NAME_LENGTH = 80
+        private const val MAX_SAVED_KEY_URI_LENGTH = 1024
+        private const val MAX_SAVED_KEY_NAME_LENGTH = 128
+        private const val DEFAULT_KEY_DISPLAY_NAME = "key"
         private const val INSPECTION_TTL_MS = 60_000L
     }
 }

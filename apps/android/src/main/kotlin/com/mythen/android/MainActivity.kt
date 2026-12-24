@@ -3,6 +3,9 @@ package com.mythen.android
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.WindowManager
@@ -22,6 +25,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import com.mythen.android.platform.DeviceAuthHelper
 import com.mythen.android.platform.KeystoreProtectedStorage
 import com.mythen.android.ssh.AndroidSshController
+import com.mythen.android.ssh.ProfileConnectionState
 import com.mythen.android.ssh.SshScreenState
 import com.mythen.android.strings.stringsFor
 import com.mythen.android.terminal.AndroidTerminalController
@@ -71,8 +75,20 @@ class MainActivity : ComponentActivity() {
     private var showTerminal by mutableStateOf(false)
     private var returnToOnboarding by mutableStateOf(false)
     private var pendingKeyPickerProfileId: String? = null
+    private var pendingKeyPickerRemember: Boolean = true
     private var didEnterBackground = false
     private var consentSequence = 0L
+
+    private class PersistableOpenDocument : ActivityResultContracts.OpenDocument() {
+        override fun createIntent(context: Context, input: Array<String>): Intent {
+            return super.createIntent(context, input).apply {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                )
+            }
+        }
+    }
 
     private val confirmCredentialLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -81,23 +97,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private val pickKeyFileLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument(),
+        PersistableOpenDocument(),
     ) { uri ->
         val profileId = pendingKeyPickerProfileId
+        val rememberLocation = pendingKeyPickerRemember
         pendingKeyPickerProfileId = null
+        pendingKeyPickerRemember = true
         if (uri != null && profileId != null) {
-            sshController.onKeyFilePicked(profileId, uri)
+            sshController.onKeyFilePicked(profileId, uri, rememberLocation)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Mask screenshots and recents preview per SEC-005.
-        window.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE,
-        )
+        // Mask screenshots and recents preview in release builds per SEC-005.
+        // Debuggable builds allow screenshots so the owner and reviewers can inspect the UI.
+        val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!isDebuggable) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE,
+            )
+        }
         enableEdgeToEdge()
 
         storage = KeystoreProtectedStorage(applicationContext)
@@ -124,8 +146,9 @@ class MainActivity : ComponentActivity() {
                 val clipboard = getSystemService(ClipboardManager::class.java)
                 clipboard?.setPrimaryClip(ClipData.newPlainText("SSH public key", publicKeyLine))
             },
-            onRequestPickKeyFile = { profileId ->
+            onRequestPickKeyFile = { profileId, rememberLocation ->
                 pendingKeyPickerProfileId = profileId
+                pendingKeyPickerRemember = rememberLocation
                 pickKeyFileLauncher.launch(arrayOf("*/*"))
             },
             onStateChanged = { nextSshState ->
@@ -174,6 +197,30 @@ class MainActivity : ComponentActivity() {
             val selectLayout: (SessionLayout) -> Unit = { layout ->
                 controller.setSessionLayout(layout)
                 terminalController.setLayout(layout)
+            }
+            val connectedProfiles = sshState.profiles
+                .filter { it.state == ProfileConnectionState.CONNECTED }
+                .map { it.profile }
+            val openNewTerminal: (com.mythen.core.ssh.SshProfile) -> Unit = { profile ->
+                clipboardEmptyNotice = false
+                val opened = terminalController.openTerminalForProfile(profile)
+                if (opened != null) {
+                    showTerminal = true
+                }
+            }
+            val removeTerminalSession: (String) -> Unit = { sessionId ->
+                val wasViewing = showTerminal && terminalState.selectedSessionId == sessionId
+                terminalController.removeSession(sessionId)
+                if (wasViewing) {
+                    val remaining = terminalController.state.sessions
+                    if (remaining.isEmpty()) {
+                        showTerminal = false
+                    } else {
+                        val nextId = terminalController.state.selectedSessionId
+                            ?: remaining.first().identity.sessionId
+                        terminalController.selectSession(nextId)
+                    }
+                }
             }
             val activeTerminalSession = terminalState.sessions.firstOrNull {
                 it.identity.sessionId == terminalState.selectedSessionId
@@ -256,6 +303,20 @@ class MainActivity : ComponentActivity() {
                             onResize = { cols, rows ->
                                 terminalController.resizeSession(activeTerminalSession.identity.sessionId, cols, rows)
                             },
+                            connectedProfiles = connectedProfiles,
+                            onNewTerminal = openNewTerminal,
+                            onClearTerminal = {
+                                terminalController.clearTerminal(activeTerminalSession.identity.sessionId)
+                            },
+                            onDisconnectSession = { sessionId ->
+                                terminalController.disconnectSession(sessionId)
+                            },
+                            onDisconnectAndRemove = {
+                                val id = activeTerminalSession.identity.sessionId
+                                terminalController.disconnectSession(id)
+                                removeTerminalSession(id)
+                            },
+                            onRemoveSession = removeTerminalSession,
                         )
                     } else {
                         val effectiveRoute = when {
@@ -344,7 +405,7 @@ class MainActivity : ComponentActivity() {
                                     showTerminal = false
                                     controller.startPractice(isReplay = true)
                                 },
-                                sessionSwitcher = if (terminalState.sessions.isNotEmpty()) {
+                                sessionSwitcher = if (terminalState.sessions.isNotEmpty() || connectedProfiles.isNotEmpty()) {
                                     {
                                         SessionSwitcherSection(
                                             workspaceState = terminalState,
@@ -355,6 +416,12 @@ class MainActivity : ComponentActivity() {
                                                 terminalController.selectSession(sessionId)
                                                 showTerminal = true
                                             },
+                                            connectedProfiles = connectedProfiles,
+                                            onNewTerminal = openNewTerminal,
+                                            onDisconnectSession = { sessionId ->
+                                                terminalController.disconnectSession(sessionId)
+                                            },
+                                            onRemoveSession = removeTerminalSession,
                                         )
                                     }
                                 } else {
@@ -366,13 +433,7 @@ class MainActivity : ComponentActivity() {
                                 state = sshState,
                                 isIndonesian = useIndonesian,
                                 actions = sshController,
-                                onOpenTerminal = { profile ->
-                                    clipboardEmptyNotice = false
-                                    val opened = terminalController.openTerminalForProfile(profile)
-                                    if (opened != null) {
-                                        showTerminal = true
-                                    }
-                                },
+                                onOpenTerminal = openNewTerminal,
                                 onBack = {
                                     showSsh = false
                                     returnToOnboarding = !currentState.tutorialDismissed && sshState.profiles.isEmpty()

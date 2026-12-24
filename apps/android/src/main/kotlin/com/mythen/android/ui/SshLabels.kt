@@ -62,7 +62,47 @@ internal class SshLabels(private val id: Boolean) {
         "Melalui konsol penyedia, tambahkan kunci publik ini ke authorized_keys akun yang dipilih. Siapkan cara lain untuk memulihkan akses.")
     val copy = t("Copy public key", "Salin kunci publik")
     val copied = t("Public key copied", "Kunci publik disalin")
+    val enrollCommandTitle = t("Ready-to-paste VPS command", "Perintah siap tempel ke VPS")
+    val copyCommand = t("Copy command", "Salin perintah")
+    val copiedCommand = t("Command copied", "Perintah disalin")
+    val publicKeyOnlyTitle = t("Public key only", "Kunci publik saja")
+    fun enrollCommandHint(account: String) = t(
+        "Run this on your VPS while signed in as $account (no sudo needed).",
+        "Jalankan perintah ini di VPS saat masuk sebagai akun $account (tidak perlu sudo).",
+    )
     val pick = t("Choose private key file", "Pilih berkas kunci privat")
+    val rememberKeyFile = t(
+        "Remember key file location",
+        "Simpan lokasi berkas kunci",
+    )
+    val rememberKeyFileHint = t(
+        "Encrypted file reference only. Passphrases are never saved.",
+        "Hanya referensi berkas terenkripsi. Frasa sandi tidak disimpan.",
+    )
+    val tryAnotherWay = t("Try another way", "Coba cara lain")
+    val chooseSignInMethod = t("Choose sign-in method", "Pilih metode masuk")
+    val quickEncryptedHint = t("Key encrypted? Enter passphrase", "Kunci terenkripsi? Masukkan frasa sandi")
+    val showSavedFingerprint = t("Saved fingerprint", "Sidik jari tersimpan")
+    fun methodSubtitle(value: LoginMethod, savedKeyName: String?, hasDeviceKey: Boolean) = when (value) {
+        LoginMethod.QUICK -> when {
+            !savedKeyName.isNullOrBlank() -> savedKeyName
+            hasDeviceKey -> t("Android Keystore key", "Kunci Android Keystore")
+            else -> t("Saved credential", "Kredensial tersimpan")
+        }
+        LoginMethod.DEVICE -> t("Protected in Android Keystore", "Dilindungi di Android Keystore")
+        LoginMethod.FILE -> t("OpenSSH or PEM file", "Berkas OpenSSH atau PEM")
+        LoginMethod.PASSWORD -> t("Not saved after sign-in", "Tidak disimpan setelah masuk")
+    }
+    val savedKeyReady = t(
+        "Saved key ready for quick sign-in",
+        "Kunci tersimpan siap untuk login cepat",
+    )
+    val changeKeyFile = t("Change key file", "Ganti berkas kunci")
+    val forgetSavedKey = t("Forget saved location", "Hapus lokasi tersimpan")
+    val savedKeyUnavailable = t(
+        "Saved key file could not be read. Re-select the private key file.",
+        "Berkas kunci tersimpan tidak dapat dibaca. Pilih ulang berkas kunci privat.",
+    )
     val file = t("Select a complete OpenSSH or PEM file including BEGIN and END. Choose it again for each sign-in.",
         "Pilih berkas OpenSSH atau PEM lengkap dengan baris BEGIN dan END. Pilih ulang berkas setiap kali masuk.")
     val passphrase = t("Key passphrase, if encrypted", "Frasa sandi jika kunci terenkripsi")
@@ -136,8 +176,9 @@ internal class SshLabels(private val id: Boolean) {
     }
 
     fun method(value: LoginMethod) = when (value) {
-        LoginMethod.DEVICE -> t("Key on this phone", "Kunci di HP ini")
-        LoginMethod.FILE -> t("Private key file", "Berkas kunci privat")
+        LoginMethod.QUICK -> t("Quick sign-in", "Login cepat")
+        LoginMethod.DEVICE -> t("Phone key", "Kunci di HP ini")
+        LoginMethod.FILE -> t("Attach file", "Lampirkan berkas")
         LoginMethod.PASSWORD -> password
     }
 

@@ -40,10 +40,10 @@ adb -d shell am start -W -n com.mythen.app/com.mythen.android.MainActivity
 
 | Check | Command | Observed result | Date | Status | Coverage and limits |
 | --- | --- | --- | --- | --- | --- |
-| Core JVM unit tests (offline) | `.\gradlew.bat :core:test --offline --no-daemon` | `BUILD SUCCESSFUL`; 45/45 JUnit 4 tests passed (21 Phase 02 + 16 Phase 03 + 8 Phase 04 `TerminalContractTest`) | 2026-12-24 | `[VERIFIED: :core:test --offline, 2026-12-24]` | Unit/contract tests including `switch_during_paste.json`, >512 KiB flood, `SEC-007` sanitizer, special keys, backpressure, and layout persistence |
-| Android debug build and lint (offline) | `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon` | `BUILD SUCCESSFUL`; `assembleDebug` and `lintDebug` passed with zero errors (2 pre-existing minor safe-call warnings in `AndroidSshController.kt`) | 2026-12-24 | `[VERIFIED: assembleDebug + lintDebug --offline, 2026-12-24]` | Full Wave 2C build including `TerminalScreen`, `SessionSwitcherSection`, and `MainActivity` routing |
-| Physical phone install & launch | `adb -d install -r`, `am start -W`, `logcat` | Physical Android 12 (API 31, `arm64-v8a`) phone over USB (no emulator): `Success`, cold launch `4833 ms`, zero `logcat` errors | 2026-12-24 | `[VERIFIED: adb -d physical phone, 2026-12-24]` | Install/launch smoke check only |
-| Live VPS terminal & `UI-06` 3-layout check on physical Android 12 USB phone | Open 2 terminals, special keys, IME, resize, multiline paste preview/cancel/freeze-on-switch, switch across all 3 layouts, disconnect read-only check | Owner completed all 6 interactive checks on the physical Android 12 USB phone against a real VPS | 2026-12-24 | `[VERIFIED: owner real-VPS physical-phone check, 2026-12-24]` | Single VPS; zero host/IP/credentials/output recorded |
+| Core JVM unit tests (offline) | `.\gradlew.bat :core:test --offline --no-daemon` | `BUILD SUCCESSFUL`; 49/49 JUnit 4 tests passed (21 Phase 02 + 18 Phase 03 + 10 Phase 04 `TerminalContractTest`) | 2026-12-24 | `[VERIFIED: :core:test --offline, 2026-12-24]` | Unit/contract tests including `switch_during_paste.json`, >512 KiB flood, `SEC-007` sanitizer, ANSI `clear` / `clearBuffer`, special keys, backpressure, layout persistence, and `savedKeyUri` round-trip |
+| Android debug build and lint (offline) | `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon` | `BUILD SUCCESSFUL`; `assembleDebug` and `lintDebug` passed with zero errors (2 pre-existing minor safe-call warnings in `AndroidSshController.kt`) | 2026-12-24 | `[VERIFIED: assembleDebug + lintDebug --offline, 2026-12-24]` | Includes `TerminalScreen`, `SessionSwitcherSection`, Clear shortcut, `+ New terminal`, `Disconnect & remove`, and redesigned 4-option sign-in UI |
+| Physical phone install & launch | `adb -d install -r`, `am start -W`, `logcat`, `screencap` | Physical Android 12 (API 31, `arm64-v8a`) phone over USB (no emulator): `Success`, cold launch `4048 ms`, zero `logcat` errors; lock screen screenshot verified crisp (debug-only `FLAG_SECURE` relaxation) | 2026-12-24 | `[VERIFIED: adb -d physical phone, 2026-12-24]` | Release builds retain `FLAG_SECURE` per `SEC-005` |
+| Live VPS terminal & `UI-06` 3-layout check on physical Android 12 USB phone | Open 2 numbered terminals, special keys, `clear` + Clear shortcut, multiline paste preview/cancel/freeze-on-switch, 3 switcher layouts, `Disconnect & remove` / read-only removal, and 4-option sign-in | Owner completed all interactive checks on the physical Android 12 USB phone against a real VPS | 2026-12-24 | `[VERIFIED: owner real-VPS physical-phone check, 2026-12-24]` | Single VPS; zero host/IP/credentials/output recorded |
 | Shell-only account, 200% font scale, TalkBack, and 10-command outage isolation | Physical-phone accessibility and two-host fault run | Not yet run | 2026-12-24 | `[UNTESTED]` | Required before promoting `FR-011`, `FR-012`, `FR-013` to `VERIFIED` |
 
 ## 6. Security checks
@@ -68,6 +68,7 @@ adb -d shell am start -W -n com.mythen.app/com.mythen.android.MainActivity
 ## 9. Changelog entries
 
 - [added-phase-04-terminal-and-switcher.md](../changelog/unreleased/added-phase-04-terminal-and-switcher.md)
+- [changed-terminal-and-signin-ergonomics.md](../changelog/unreleased/changed-terminal-and-signin-ergonomics.md)
 
 ## 10. Next steps
 

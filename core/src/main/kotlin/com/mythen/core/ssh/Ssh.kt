@@ -71,17 +71,30 @@ data class SshProfile(
     val label: String,
     val target: SshTarget,
     val pin: HostPin? = null,
+    val savedKeyUri: String? = null,
+    val savedKeyName: String? = null,
 ) {
     init {
         require(UUID.fromString(id).toString() == id)
         require(label.isNotBlank() && label.length <= 64)
         require(label.none { it.isISOControl() || it.category == CharCategory.FORMAT })
+        if (savedKeyUri != null) {
+            require(savedKeyUri.isNotBlank() && savedKeyUri.length <= 1024)
+            require(savedKeyUri.none { it.isISOControl() })
+        }
+        if (savedKeyName != null) {
+            require(savedKeyName.isNotBlank() && savedKeyName.length <= 128)
+            require(savedKeyName.none { it.isISOControl() })
+        }
     }
 
     fun verify(observed: HostPin, independent: String): SshProfile {
         if (observed.fingerprint != independent.trim()) throw SshFailure(SshProblem.WRONG_PIN)
         return copy(pin = observed)
     }
+
+    fun withSavedKey(uri: String?, name: String?): SshProfile =
+        copy(savedKeyUri = uri, savedKeyName = name)
 }
 
 @Serializable

@@ -47,14 +47,14 @@ adb -d shell am start -W -n com.mythen.app/com.mythen.android.MainActivity
 | Android debug build and lint (offline) | `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon` | `BUILD SUCCESSFUL in 3m 7s`; `compileDebugKotlin` completed with zero warnings; `android-debug.apk` built; `lintDebug` passed with zero fatal errors | 2026-12-24 | `[VERIFIED: assembleDebug + lintDebug --offline, 2026-12-24]` | Unstripped `libandroidx.graphics.path.so` info note only |
 | APK icon, version, and permission check | `aapt2 dump badging apps/android/build/outputs/apk/debug/android-debug.apk` | `versionCode='2'`, `versionName='0.3.0-dev'`, `application-icon-*` uses `res/mipmap-anydpi-v26/ic_launcher.xml`, `android.permission.INTERNET` declared | 2026-12-24 | `[VERIFIED: aapt2 dump badging, 2026-12-24]` | Confirms adaptive icon integration and Phase 03 network permission |
 | Physical phone install & launch | `adb -d install -r`, `am start -W`, `logcat` | Physical Android 12 (API 31, `arm64-v8a`) phone over USB (no emulator): `Success`, cold launch `3346 ms`, zero `logcat` errors | 2026-12-24 | `[VERIFIED: adb -d physical phone, 2026-12-24]` | Install/launch smoke check after final Phase 03 UI update |
-| Interactive icon, UI polish, eye toggles, and live VPS SSH connection | Owner review + `probe` -> 3-step `Verify server identity` -> live SSH connect on physical Android 12 USB phone | Confirmed connected to real VPS; app icon, polished UI, host/IP eye toggles, and 3-step verification flow confirmed by owner | 2026-12-24 | `[VERIFIED: owner real-VPS physical-phone check, 2026-12-24]` | Single live VPS; zero host/IP/credentials recorded |
+| Interactive icon, UI polish, eye toggles, and live VPS SSH connection | Owner review + `probe` -> 3-step `Verify server identity` -> live SSH connect on physical Android 12 USB phone | Confirmed connected to real VPS; app icon, polished UI, host/IP eye toggles, 3-step verification flow, ready-to-paste `authorized_keys` command, saved SAF key reference, and redesigned 4-option `Try another way` sign-in UI confirmed by owner | 2026-12-24 | `[VERIFIED: owner real-VPS physical-phone check, 2026-12-24]` | Single live VPS; zero host/IP/credentials recorded |
 | Isolated two-host outage & real Ubuntu LTS / Debian Stable images | Disconnect A for 60 s while sending 10 checks to B; verify changed-key zero-credential refusal on live SSH server | Not yet run against two isolated live/loopback servers with `com.mythen.app` | 2026-12-24 | `[UNTESTED]` | Required for full `FR-005` / `NFR-004` promotion to `VERIFIED` |
 
 ## 6. Security checks
 
 - `SEC-002`: `JschTransport.probe` uses `PreferredAuthentications=none` and `StrictHostKeyChecking=yes`; `connect` refuses `HOST_CHANGED` before authentication; `verifyHostPin` checks independent SHA-256 input before saving.
 - `SEC-004`: Independent per-profile `SshAttempt`, `SshConnection`, worker execution, and per-call deadline watchdogs prevent cross-host head-of-line blocking or misrouting on duplicate labels.
-- `SEC-005`: Separate `KeystoreProfileStorage` alias (`mythen.ssh.profiles.v1`), `FLAG_SECURE`, `allowBackup="false"`, `isLocked()` gate before signing/connecting, and zeroing of transient `password`/`passphrase`/`importedKey` buffers on submit, lock, background, disconnect, and error.
+- `SEC-005`: Separate `KeystoreProfileStorage` alias (`mythen.ssh.profiles.v1`), `FLAG_SECURE` in release builds (relaxed only when `ApplicationInfo.FLAG_DEBUGGABLE` is set so owners and reviewers can capture debug UI screenshots), `allowBackup="false"`, `isLocked()` gate before signing/connecting, optional encrypted SAF file reference (`savedKeyUri`/`savedKeyName`) with strictly transient passphrases, and zeroing of transient `password`/`passphrase`/`importedKey` buffers on submit, lock, background, disconnect, and error.
 - `SEC-006`: Host inspection uses read-only commands (`os-release`, `uname -m`, `id -un`, read-only `apt-get`/`dpkg` availability, SFTP probe) behind a 60-second expiring consent preview.
 
 ## 7. Known issues and debt
@@ -76,6 +76,7 @@ adb -d shell am start -W -n com.mythen.app/com.mythen.android.MainActivity
 
 - [added-phase-03-ssh-profiles.md](../changelog/unreleased/added-phase-03-ssh-profiles.md)
 - [changed-app-icon-and-ui-polish.md](../changelog/unreleased/changed-app-icon-and-ui-polish.md)
+- [changed-terminal-and-signin-ergonomics.md](../changelog/unreleased/changed-terminal-and-signin-ergonomics.md)
 
 ## 10. Next steps
 
