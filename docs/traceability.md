@@ -27,17 +27,17 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-013 | Session switcher | SESSION, APP | UI-06, UI-05, UI-07, UI-12 | SEC-004, SEC-008 | Device · FR-013 · 8.3 | [04](planning/phases/04-terminal.md) | [04](implementation/phase-04-terminal.md) | IMPLEMENTED |
 | FR-014 | Single controller | SESSION, AGENT, TERM | UI-06, UI-07, UI-05 | SEC-008, SEC-004, SEC-020 | Concurrency · FR-014 · 8.3 | [06](planning/phases/06-continuity.md) |  | PLANNED |
 | FR-015 | Recovery | SESSION, LINK, TERM, AGENT, APP | UI-06, UI-03, UI-05, UI-07, UI-10 | SEC-008, SEC-002, SEC-004, SEC-020, SEC-005 | Fault · FR-015 · 8.3 | [06](planning/phases/06-continuity.md) |  | PLANNED |
-| FR-016 | Agent mode | AGENT, SESSION, HOST | UI-07, UI-05, UI-06 | SEC-008, SEC-007, SEC-009, SEC-020 | Contract · FR-016 · 8.3 | [05](planning/phases/05-agents.md) |  | PLANNED |
-| FR-017 | Autonomy | AGENT, POLICY, SETUP, HOST | UI-07, UI-04 | SEC-009, SEC-003, SEC-008 | Policy · FR-017 · 8.3 | [05](planning/phases/05-agents.md) |  | PLANNED |
+| FR-016 | Agent mode | AGENT, SESSION, HOST | UI-07, UI-05, UI-06 | SEC-008, SEC-007, SEC-009, SEC-020 | Contract · FR-016 · 8.3 | [05](planning/phases/05-agents.md) | [05](implementation/phase-05-agents.md) | IMPLEMENTED |
+| FR-017 | Autonomy | AGENT, POLICY, SETUP, HOST | UI-07, UI-04 | SEC-009, SEC-003, SEC-008 | Policy · FR-017 · 8.3 | [05](planning/phases/05-agents.md) | [05](implementation/phase-05-agents.md) | IMPLEMENTED |
 | FR-018 | Chat | CHAT, HOST, STORE | UI-08, UI-09, UI-12 | SEC-010, SEC-007, SEC-011, SEC-016 | Isolation · FR-018 · 6.1, 8.2 | [07](planning/phases/07-chat.md) |  | PLANNED |
-| FR-019 | CLI guides | SETUP, TERM, HOST, AGENT | UI-09, UI-04, UI-05, UI-07 | SEC-005, SEC-003, SEC-010 | Contract · FR-019 · 8.2 | [05](planning/phases/05-agents.md) |  | PLANNED |
+| FR-019 | CLI guides | SETUP, TERM, HOST, AGENT | UI-09, UI-04, UI-05, UI-07 | SEC-005, SEC-003, SEC-010 | Contract · FR-019 · 8.2 | [05](planning/phases/05-agents.md) | [05](implementation/phase-05-agents.md) | IMPLEMENTED |
 | FR-020 | API presets | CHAT, SETUP, HOST | UI-09, UI-04, UI-08 | SEC-010, SEC-003, SEC-005, SEC-011 | Contract · FR-020 · 8.2 | [08](planning/phases/08-providers.md) |  | PLANNED |
 | FR-021 | Custom endpoint | CHAT, HOST, STORE, SETUP | UI-09, UI-08, UI-04 | SEC-011, SEC-005, SEC-010, SEC-003 | Security · FR-021 · 8.2 | [07](planning/phases/07-chat.md) |  | PLANNED |
 | FR-022 | Self-hosted model | SETUP, HOST, CHAT | UI-09, UI-04, UI-08 | SEC-003, SEC-006, SEC-010 | Capacity · FR-022 · 8.4 | [08](planning/phases/08-providers.md) |  | PLANNED |
 | FR-023 | App lock | APP, STORE, SESSION | UI-10, UI-06, UI-07, UI-12 | SEC-005, SEC-008, SEC-020 | Device · FR-023 · 6.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-024 | Languages | APP, TERM, SETUP | UI-12, UI-01, UI-04, UI-05 | SEC-007, SEC-004 | Localization · FR-024 · 8.1 | [11](planning/phases/11-personal.md) |  | PLANNED |
 | FR-025 | Status alerts | NOTIFY, APP, SESSION | UI-11, UI-16 | SEC-012, SEC-008 | Lifecycle · FR-025 · 8.5 | [10](planning/phases/10-alerts.md) |  | PLANNED |
-| FR-026 | Cost transparency | SETUP, CHAT, HOST, TERM, AGENT | UI-09, UI-04, UI-08, UI-05, UI-07 | SEC-010, SEC-003, SEC-011 | Consent · FR-026 · 8.2 | [05](planning/phases/05-agents.md) |  | PLANNED |
+| FR-026 | Cost transparency | SETUP, CHAT, HOST, TERM, AGENT | UI-09, UI-04, UI-08, UI-05, UI-07 | SEC-010, SEC-003, SEC-011 | Consent · FR-026 · 8.2 | [05](planning/phases/05-agents.md) | [05](implementation/phase-05-agents.md) | IMPLEMENTED |
 | FR-027 | Free access | APP, SETUP | UI-12, UI-01 | SEC-013 | Product · FR-027 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-028 | Workspace invitations | INVITE, POLICY, HOST | UI-13, UI-03 | SEC-014, SEC-002, SEC-009 | Membership · FR-028 · 6.1 | [12](planning/phases/12-membership.md) |  | PLANNED |
 | FR-029 | Member policy | POLICY, HOST, SESSION, CHAT | UI-13, UI-05, UI-07, UI-08 | SEC-009, SEC-015, SEC-020 | Authorization · FR-029 · 6.1 | [12](planning/phases/12-membership.md) |  | PLANNED |

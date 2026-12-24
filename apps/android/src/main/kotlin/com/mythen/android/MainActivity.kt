@@ -22,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import com.mythen.android.agent.AgentScreenState
+import com.mythen.android.agent.AndroidAgentController
 import com.mythen.android.platform.DeviceAuthHelper
 import com.mythen.android.platform.KeystoreProtectedStorage
 import com.mythen.android.ssh.AndroidSshController
@@ -29,11 +31,14 @@ import com.mythen.android.ssh.ProfileConnectionState
 import com.mythen.android.ssh.SshScreenState
 import com.mythen.android.strings.stringsFor
 import com.mythen.android.terminal.AndroidTerminalController
+import com.mythen.android.ui.AgentLabels
+import com.mythen.android.ui.AgentSupervisionScreen
 import com.mythen.android.ui.ConsentPreviewSheet
 import com.mythen.android.ui.LockScreen
 import com.mythen.android.ui.MythenTheme
 import com.mythen.android.ui.OnboardingScreen
 import com.mythen.android.ui.PracticeScreen
+import com.mythen.android.ui.ProviderCliGuideScreen
 import com.mythen.android.ui.SessionSwitcherSection
 import com.mythen.android.ui.SettingsHelpScreen
 import com.mythen.android.ui.SshLabels
@@ -64,15 +69,19 @@ class MainActivity : ComponentActivity() {
     private lateinit var controller: MythenController
     private lateinit var sshController: AndroidSshController
     private lateinit var terminalController: AndroidTerminalController
+    private lateinit var agentController: AndroidAgentController
 
     private var uiState by mutableStateOf<UiState?>(null)
     private var sshState by mutableStateOf(SshScreenState())
     private var terminalState by mutableStateOf(TerminalWorkspaceState())
+    private var agentState by mutableStateOf(AgentScreenState())
     private var clipboardEmptyNotice by mutableStateOf(false)
     private var deviceSecure by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
     private var showSsh by mutableStateOf(false)
     private var showTerminal by mutableStateOf(false)
+    private var showCliGuides by mutableStateOf(false)
+    private var showAgentSupervision by mutableStateOf(false)
     private var returnToOnboarding by mutableStateOf(false)
     private var pendingKeyPickerProfileId: String? = null
     private var pendingKeyPickerRemember: Boolean = true
@@ -176,6 +185,17 @@ class MainActivity : ComponentActivity() {
             terminalController.onProfileDisconnected(profileId)
         }
 
+        agentController = AndroidAgentController(
+            isLocked = {
+                val s = uiState ?: controller.state
+                s.locked || s.storageUnavailable
+            },
+            onStateChanged = { nextAgentState ->
+                agentState = nextAgentState
+            },
+        )
+        agentState = agentController.state
+
         setContent {
             val currentState = uiState ?: controller.state
             val useIndonesian = resolveIndonesian(currentState.locale)
@@ -185,6 +205,7 @@ class MainActivity : ComponentActivity() {
             )
             val sshLabels = remember(useIndonesian) { SshLabels(useIndonesian) }
             val terminalLabels = remember(useIndonesian) { TerminalLabels(useIndonesian) }
+            val agentLabels = remember(useIndonesian) { AgentLabels(useIndonesian) }
             val configuration = LocalConfiguration.current
             LaunchedEffect(configuration.orientation) {
                 val mode = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
@@ -225,6 +246,12 @@ class MainActivity : ComponentActivity() {
             val activeTerminalSession = terminalState.sessions.firstOrNull {
                 it.identity.sessionId == terminalState.selectedSessionId
             }
+            val activeAgentRun = agentState.agentWorkspace.runs.firstOrNull {
+                it.identity.runId == agentState.agentWorkspace.selectedRunId
+            }
+            val activeAgentProfile = agentState.profileId?.let { pid ->
+                sshState.profiles.firstOrNull { it.profile.id == pid }?.profile
+            }
 
             MythenTheme {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -250,9 +277,73 @@ class MainActivity : ComponentActivity() {
                                 showSettings = false
                                 showSsh = false
                                 showTerminal = false
+                                showCliGuides = false
+                                showAgentSupervision = false
                                 controller.startPractice(isReplay = true)
                             },
                             onBack = { showSettings = false },
+                        )
+                    } else if (showAgentSupervision && currentState.route != LaunchRoute.PRACTICE && activeAgentRun != null) {
+                        AgentSupervisionScreen(
+                            run = activeAgentRun,
+                            labels = agentLabels,
+                            lastAutonomyFeedback = agentState.lastAutonomyFeedback,
+                            lastDecisionResult = agentState.lastDecisionResult,
+                            lastInjectionIgnored = agentState.lastInjectionIgnored,
+                            onBack = { showAgentSupervision = false },
+                            onOpenTerminal = {
+                                val targetProfile = activeAgentProfile
+                                if (targetProfile != null) {
+                                    showAgentSupervision = false
+                                    showCliGuides = false
+                                    val opened = terminalController.openTerminalForProfile(targetProfile)
+                                    if (opened != null) showTerminal = true
+                                }
+                            },
+                            onSelectAutonomy = { level ->
+                                agentController.setAutonomyLevel(activeAgentRun.identity.runId, level)
+                            },
+                            onDecide = { request, decision, consent ->
+                                agentController.decide(activeAgentRun.identity.runId, request, decision, consent)
+                            },
+                            onRefresh = {
+                                agentController.refreshRun(activeAgentRun.identity.runId)
+                            },
+                            onAddSampleRequest = { forbidden, isSetup ->
+                                agentController.addSimulatedRequest(activeAgentRun.identity.runId, forbidden, isSetup)
+                            },
+                            onTestPromptInjection = {
+                                agentController.testPromptLineInjection(activeAgentRun.identity.runId)
+                            },
+                            onSimulateAdapterDisconnect = {
+                                agentController.simulateAdapterDisconnect(activeAgentRun.identity.runId)
+                            },
+                        )
+                    } else if (showCliGuides && currentState.route != LaunchRoute.PRACTICE && activeAgentProfile != null) {
+                        ProviderCliGuideScreen(
+                            profileId = activeAgentProfile.id,
+                            hostLabel = activeAgentProfile.label,
+                            account = activeAgentProfile.target.account,
+                            specs = agentState.specs,
+                            routes = agentState.routes,
+                            labels = agentLabels,
+                            onBack = { showCliGuides = false },
+                            onOpenTerminalForTool = { tool ->
+                                val label = agentController.state.specs
+                                    .firstOrNull { it.tool == tool }?.displayName ?: tool.name
+                                showCliGuides = false
+                                val opened = terminalController.openTerminalForProfile(activeAgentProfile, taskLabel = label)
+                                if (opened != null) showTerminal = true
+                            },
+                            onMarkLoginDone = { tool -> agentController.markLoginCompleted(tool) },
+                            onPrepareLiveTest = { tool -> agentController.prepareLiveTestPreview(tool) },
+                            onCancelLiveTest = { tool -> agentController.cancelLiveTest(tool) },
+                            onApproveLiveTest = { tool, previewId -> agentController.approveLiveTest(tool, previewId) },
+                            onConfirmManualReply = { tool, observed -> agentController.confirmManualReply(tool, observed) },
+                            onOpenAgentPreview = { tool ->
+                                val run = agentController.startSimulatedRun(tool, structuredControl = true)
+                                if (run != null) showAgentSupervision = true
+                            },
                         )
                     } else if (showTerminal && currentState.route != LaunchRoute.PRACTICE && activeTerminalSession != null) {
                         TerminalScreen(
@@ -435,6 +526,10 @@ class MainActivity : ComponentActivity() {
                                 isIndonesian = useIndonesian,
                                 actions = sshController,
                                 onOpenTerminal = openNewTerminal,
+                                onOpenAiTools = { profile ->
+                                    agentController.selectProfile(profile)
+                                    showCliGuides = true
+                                },
                                 onBack = {
                                     showSsh = false
                                     returnToOnboarding = !currentState.tutorialDismissed && sshState.profiles.isEmpty()
