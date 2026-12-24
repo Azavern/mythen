@@ -1,0 +1,1584 @@
+package com.mythen.android.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import com.mythen.android.ssh.LoginMethod
+import com.mythen.android.ssh.ProfileConnectionState
+import com.mythen.android.ssh.ProfileView
+import com.mythen.android.ssh.SshActions
+import com.mythen.android.ssh.SshScreenState
+import com.mythen.core.ssh.HostPin
+import com.mythen.core.ssh.HostReport
+import com.mythen.core.ssh.KeyBoundaryStatus
+import com.mythen.core.ssh.SshProblem
+import com.mythen.core.ssh.SshTarget
+import kotlinx.coroutines.delay
+
+internal fun SshTarget.destination(): String {
+    val address = if (':' in host && !host.startsWith("[")) "[$host]" else host
+    return "$account@$address:$port"
+}
+
+internal data class ProfileStatusMeta(
+    val text: String,
+    val icon: ImageVector,
+    val tone: StatusTone,
+)
+
+internal fun profileStatusMeta(view: ProfileView, labels: SshLabels): ProfileStatusMeta = when (view.state) {
+    ProfileConnectionState.CONNECTED -> ProfileStatusMeta(
+        text = labels.connected,
+        icon = Icons.Rounded.CheckCircle,
+        tone = StatusTone.SUCCESS,
+    )
+    ProfileConnectionState.PROBING,
+    ProfileConnectionState.CONNECTING,
+    -> ProfileStatusMeta(
+        text = labels.working,
+        icon = Icons.Rounded.Sync,
+        tone = StatusTone.ACCENT,
+    )
+    ProfileConnectionState.HOST_CHANGED -> ProfileStatusMeta(
+        text = labels.changed,
+        icon = Icons.Rounded.GppBad,
+        tone = StatusTone.DANGER,
+    )
+    ProfileConnectionState.NEEDS_VERIFY -> ProfileStatusMeta(
+        text = labels.unverified,
+        icon = Icons.Rounded.Shield,
+        tone = StatusTone.WARNING,
+    )
+    ProfileConnectionState.DISCONNECTED -> ProfileStatusMeta(
+        text = labels.offline,
+        icon = Icons.Rounded.CloudOff,
+        tone = StatusTone.NEUTRAL,
+    )
+}
+
+@Composable
+internal fun SshScreens(
+    state: SshScreenState,
+    isIndonesian: Boolean,
+    actions: SshActions,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val labels = remember(isIndonesian) { SshLabels(isIndonesian) }
+    val selected = state.profiles.firstOrNull { it.profile.id == state.selectedProfileId }
+
+    when {
+        selected != null -> ProfileDetailsScreen(
+            view = selected,
+            labels = labels,
+            actions = actions,
+            modifier = modifier,
+        )
+        state.showAddForm -> AddProfileScreen(
+            state = state,
+            labels = labels,
+            actions = actions,
+            modifier = modifier,
+        )
+        state.showVpsGuide -> VpsGuideScreen(
+            labels = labels,
+            onCloseGuide = actions::toggleVpsGuide,
+            onUseExistingVps = {
+                actions.toggleVpsGuide()
+                actions.openAddForm()
+            },
+            modifier = modifier,
+        )
+        else -> ProfileListScreen(
+            state = state,
+            labels = labels,
+            actions = actions,
+            onBack = onBack,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun OnPause(clear: () -> Unit) {
+    val lifecycle = LocalView.current.findViewTreeLifecycleOwner()?.lifecycle
+    val current by rememberUpdatedState(clear)
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                current()
+            }
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+}
+
+@Composable
+private fun ProfileListScreen(
+    state: SshScreenState,
+    labels: SshLabels,
+    actions: SshActions,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    var revealedProfileIds by rememberSaveable(
+        stateSaver = listSaver(
+            save = { it.toList() },
+            restore = { it.toSet() },
+        ),
+    ) { mutableStateOf(emptySet<String>()) }
+    MythenScaffold(
+        modifier = modifier,
+        title = labels.servers,
+        onBack = onBack,
+        backLabel = labels.back,
+        actions = {
+            IconButton(
+                onClick = actions::openAddForm,
+                enabled = !state.storageUnavailable,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = labels.add,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        },
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+    ) {
+        if (state.storageUnavailable) {
+            StatusBanner(
+                text = labels.problem(SshProblem.STORAGE),
+                icon = Icons.Rounded.ErrorOutline,
+                tone = StatusTone.DANGER,
+                politeLiveRegion = true,
+            )
+        } else if (state.globalProblem != null) {
+            StatusBanner(
+                text = labels.problem(state.globalProblem),
+                icon = Icons.Rounded.ErrorOutline,
+                tone = StatusTone.DANGER,
+                politeLiveRegion = true,
+            )
+        }
+
+        if (state.profiles.isEmpty()) {
+            SurfaceCard(
+                contentPadding = PaddingValues(
+                    horizontal = MythenSpacing.lg,
+                    vertical = MythenSpacing.xl,
+                ),
+                contentSpacing = MythenSpacing.md,
+            ) {
+                Surface(
+                    modifier = Modifier.size(44.dp),
+                    shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                    color = semantic.accentContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Dns,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = labels.empty,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(MythenSpacing.xs))
+                PrimaryButton(
+                    text = labels.existing,
+                    icon = Icons.Rounded.Add,
+                    enabled = !state.storageUnavailable,
+                    onClick = actions::openAddForm,
+                )
+                SecondaryTonalButton(
+                    text = labels.guide,
+                    icon = Icons.AutoMirrored.Rounded.HelpOutline,
+                    onClick = actions::toggleVpsGuide,
+                )
+            }
+        } else {
+            val allProfileIds = remember(state.profiles) { state.profiles.map { it.profile.id }.toSet() }
+            val allHostsVisible = allProfileIds.isNotEmpty() && allProfileIds.all { it in revealedProfileIds }
+            SectionHeading(
+                title = labels.servers,
+                trailing = {
+                    HostVisibilityToggleButton(
+                        visible = allHostsVisible,
+                        onToggle = {
+                            revealedProfileIds = if (allHostsVisible) emptySet() else allProfileIds
+                        },
+                        showLabel = labels.showAllHosts,
+                        hideLabel = labels.hideAllHosts,
+                    )
+                },
+            )
+            state.profiles.forEach { view ->
+                key(view.profile.id) {
+                    val hostVisible = view.profile.id in revealedProfileIds
+                    val status = profileStatusMeta(view, labels)
+                    SurfaceCard(
+                        onClick = { actions.selectProfile(view.profile.id) },
+                        contentSpacing = MythenSpacing.sm,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                        ) {
+                            Surface(
+                                modifier = Modifier.size(40.dp),
+                                shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                                color = semantic.accentContainer,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Dns,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = view.profile.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                HostDestinationRow(
+                                    destination = view.profile.target.destination(),
+                                    visible = hostVisible,
+                                    onToggle = {
+                                        revealedProfileIds = if (hostVisible) {
+                                            revealedProfileIds - view.profile.id
+                                        } else {
+                                            revealedProfileIds + view.profile.id
+                                        }
+                                    },
+                                    showLabel = labels.showHostAddress,
+                                    hideLabel = labels.hideHostAddress,
+                                )
+                            }
+                        }
+                        StatusPill(
+                            text = status.text,
+                            icon = status.icon,
+                            tone = status.tone,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(MythenSpacing.xs))
+            SecondaryTonalButton(
+                text = labels.guide,
+                icon = Icons.AutoMirrored.Rounded.HelpOutline,
+                onClick = actions::toggleVpsGuide,
+            )
+        }
+    }
+}
+
+// UI-02: Structured VPS setup guide with numbered steps and direct return to existing server form.
+@Composable
+private fun VpsGuideScreen(
+    labels: SshLabels,
+    onCloseGuide: () -> Unit,
+    onUseExistingVps: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val stepTitles = remember(labels) {
+        if (labels.back == "Kembali") {
+            listOf(
+                "Periksa biaya dan syarat",
+                "Pilih sistem operasi",
+                "Amankan akun penyedia",
+                "Buat server satu kali",
+                "Hubungkan di Mythen",
+            )
+        } else {
+            listOf(
+                "Check cost and terms",
+                "Pick the right OS",
+                "Secure your provider account",
+                "Create the server once",
+                "Return and verify identity",
+            )
+        }
+    }
+
+    MythenScaffold(
+        modifier = modifier,
+        title = labels.guide,
+        onBack = onCloseGuide,
+        backLabel = labels.back,
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+    ) {
+        SurfaceCard(contentSpacing = MythenSpacing.md) {
+            labels.steps.forEachIndexed { index, body ->
+                if (index > 0) {
+                    HorizontalDivider(color = semantic.borderSubtle)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                ) {
+                    Surface(
+                        modifier = Modifier.size(28.dp),
+                        shape = CircleShape,
+                        color = semantic.accentContainer,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = (index + 1).toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        val title = stepTitles.getOrNull(index)
+                        if (title != null) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Text(
+                            text = body,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = semantic.subtleText,
+                        )
+                    }
+                }
+            }
+        }
+
+        PrimaryButton(
+            text = labels.existing,
+            icon = Icons.Rounded.Add,
+            onClick = onUseExistingVps,
+        )
+    }
+}
+
+@Composable
+private fun AddProfileScreen(
+    state: SshScreenState,
+    labels: SshLabels,
+    actions: SshActions,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val focusManager = LocalFocusManager.current
+    var label by remember { mutableStateOf("") }
+    var host by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf("22") }
+    var account by remember { mutableStateOf("") }
+
+    val parsedPort = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+    val portError = port.isNotEmpty() && parsedPort == null
+    val canSubmit = label.isNotBlank() && host.isNotBlank() && account.isNotBlank() && parsedPort != null
+
+    val submit: () -> Unit = {
+        if (canSubmit) {
+            actions.addProfile(label.trim(), host.trim(), port.trim(), account.trim())
+        }
+    }
+
+    MythenScaffold(
+        modifier = modifier,
+        title = labels.newProfile,
+        onBack = actions::closeAddForm,
+        backLabel = labels.back,
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+    ) {
+        Text(
+            text = labels.localOnly,
+            style = MaterialTheme.typography.bodyMedium,
+            color = semantic.subtleText,
+        )
+
+        if (state.globalProblem != null) {
+            StatusBanner(
+                text = labels.problem(state.globalProblem),
+                icon = Icons.Rounded.ErrorOutline,
+                tone = StatusTone.DANGER,
+                politeLiveRegion = true,
+            )
+        }
+
+        SurfaceCard(contentSpacing = MythenSpacing.md) {
+            val fieldColors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = semantic.borderSubtle,
+                focusedContainerColor = semantic.surfaceCode,
+                unfocusedContainerColor = semantic.surfaceCode,
+            )
+            val fieldShape = RoundedCornerShape(MythenSpacing.controlRadius)
+
+            OutlinedTextField(
+                value = label,
+                onValueChange = { label = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(labels.label) },
+                placeholder = { Text("Production VPS") },
+                singleLine = true,
+                shape = fieldShape,
+                colors = fieldColors,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                ),
+            )
+            OutlinedTextField(
+                value = host,
+                onValueChange = { host = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(labels.host) },
+                placeholder = { Text("vps.example.invalid") },
+                singleLine = true,
+                shape = fieldShape,
+                colors = fieldColors,
+                textStyle = MythenMonospaceStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Next,
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                ),
+            )
+            OutlinedTextField(
+                value = port,
+                onValueChange = { port = it.filter { ch -> ch.isDigit() }.take(5) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(labels.port) },
+                singleLine = true,
+                isError = portError,
+                supportingText = if (portError) {
+                    { Text("1-65535") }
+                } else {
+                    null
+                },
+                shape = fieldShape,
+                colors = fieldColors,
+                textStyle = MythenMonospaceStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Next,
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                ),
+            )
+            OutlinedTextField(
+                value = account,
+                onValueChange = { account = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(labels.account) },
+                placeholder = { Text("deploy") },
+                singleLine = true,
+                shape = fieldShape,
+                colors = fieldColors,
+                textStyle = MythenMonospaceStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        focusManager.clearFocus()
+                        submit()
+                    },
+                ),
+            )
+
+            Spacer(modifier = Modifier.height(MythenSpacing.xs))
+            PrimaryButton(
+                text = labels.save,
+                enabled = canSubmit,
+                onClick = submit,
+            )
+        }
+    }
+}
+
+private fun ProfileView.needsVerification(): Boolean =
+    state == ProfileConnectionState.NEEDS_VERIFY ||
+        state == ProfileConnectionState.HOST_CHANGED ||
+        profile.pin == null ||
+        (observedPin != null && observedPin != profile.pin)
+
+@Composable
+private fun ProfileDetailsScreen(
+    view: ProfileView,
+    labels: SshLabels,
+    actions: SshActions,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val id = view.profile.id
+    val status = profileStatusMeta(view, labels)
+    var removing by remember(id) { mutableStateOf(false) }
+
+    OnPause { removing = false }
+
+    MythenScaffold(
+        modifier = modifier,
+        titleContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = view.profile.label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = view.profile.target.destination(),
+                    style = MythenMonospaceStyle,
+                    color = semantic.subtleText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        onBack = actions::backToList,
+        backLabel = labels.back,
+        actions = {
+            IconButton(
+                onClick = { removing = true },
+                enabled = !view.busy,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = labels.remove,
+                    tint = if (view.busy) semantic.subtleText.copy(alpha = 0.4f) else semantic.danger,
+                )
+            }
+        },
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+    ) {
+        StatusPill(
+            text = status.text,
+            icon = status.icon,
+            tone = status.tone,
+            politeLiveRegion = true,
+        )
+
+        view.problem?.takeUnless { it == SshProblem.HOST_CHANGED }?.let { problem ->
+            StatusBanner(
+                text = labels.problem(problem),
+                icon = Icons.Rounded.ErrorOutline,
+                tone = StatusTone.DANGER,
+                politeLiveRegion = true,
+            )
+        }
+
+        if (view.busy) {
+            SurfaceCard(contentSpacing = MythenSpacing.md) {
+                Text(
+                    text = labels.working,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = semantic.neutralContainer,
+                )
+                SecondaryTonalButton(
+                    text = labels.cancelButton,
+                    icon = Icons.Rounded.Close,
+                    onClick = { actions.cancelAttempt(id) },
+                )
+            }
+        } else {
+            key(view.profile.id, view.profile.pin, view.observedPin, view.state) {
+                when {
+                    view.needsVerification() -> VerifyHostSection(view, labels, actions)
+                    view.state == ProfileConnectionState.CONNECTED -> ConnectedHostSection(view, labels, actions)
+                    else -> SignInSection(view, labels, actions)
+                }
+            }
+        }
+
+        if (removing) {
+            AlertDialog(
+                onDismissRequest = { removing = false },
+                title = {
+                    Text(
+                        text = labels.remove,
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                    ) {
+                        CodeBlock(text = view.profile.target.destination(), scrollableHorizontally = true)
+                        Text(
+                            text = labels.removeNote,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            if (removing) {
+                                removing = false
+                                actions.deleteProfile(id)
+                            }
+                        },
+                    ) {
+                        Text(
+                            text = labels.remove,
+                            color = semantic.danger,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { removing = false }) {
+                        Text(labels.cancelButton, style = MaterialTheme.typography.labelLarge)
+                    }
+                },
+            )
+        }
+    }
+}
+
+private val sha256Pattern = Regex("""SHA256:[A-Za-z0-9+/]{43}=?""")
+
+private fun extractSha256Fingerprint(raw: String): String? {
+    val match = sha256Pattern.find(raw.trim()) ?: return null
+    return match.value.trimEnd('=')
+}
+
+private fun verifyHostCommand(algorithm: String, useSudo: Boolean = false): String {
+    val algo = algorithm.lowercase()
+    val file = when {
+        algo.contains("ed25519") -> "/etc/ssh/ssh_host_ed25519_key.pub"
+        algo.contains("ecdsa") -> "/etc/ssh/ssh_host_ecdsa_key.pub"
+        algo.contains("rsa") -> "/etc/ssh/ssh_host_rsa_key.pub"
+        else -> "/etc/ssh/ssh_host_*_key.pub"
+    }
+    val prefix = if (useSudo) "sudo " else ""
+    return "${prefix}ssh-keygen -lf $file"
+}
+
+private fun verifyHostAlgoLabel(algorithm: String): String {
+    val algo = algorithm.lowercase()
+    return when {
+        algo.contains("ecdsa") -> "ECDSA"
+        algo.contains("rsa") -> "RSA"
+        else -> "ED25519"
+    }
+}
+
+@Composable
+private fun StepBadge(number: Int) {
+    val semantic = MythenThemeDefaults.semanticColors
+    Surface(
+        modifier = Modifier.size(24.dp),
+        shape = CircleShape,
+        color = semantic.accentContainer,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = number.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerifyHostSection(
+    view: ProfileView,
+    labels: SshLabels,
+    actions: SshActions,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val context = LocalContext.current
+    val clipboard = remember(context) {
+        context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    }
+    val isIndonesian = labels.back == "Kembali"
+    val id = view.profile.id
+    val savedPin = view.profile.pin
+    val observed = view.observedPin
+    val hostChanged = savedPin != null && (observed != null && observed != savedPin || view.state == ProfileConnectionState.HOST_CHANGED)
+
+    if (observed == null || (savedPin != null && observed == savedPin)) {
+        SurfaceCard {
+            Text(
+                text = labels.probeNote,
+                style = MaterialTheme.typography.bodyMedium,
+                color = semantic.subtleText,
+            )
+            PrimaryButton(
+                text = labels.probe,
+                icon = Icons.Rounded.Shield,
+                onClick = { actions.probeHost(id) },
+            )
+        }
+        return
+    }
+
+    val focusRequester = remember { FocusRequester() }
+    var independent by remember(observed) { mutableStateOf("") }
+    var useSudo by remember(observed) { mutableStateOf(false) }
+    var cmdCopied by remember(observed) { mutableStateOf(false) }
+    OnPause { independent = "" }
+
+    val command = remember(observed.algorithm, useSudo) { verifyHostCommand(observed.algorithm, useSudo) }
+    val algoLabel = remember(observed.algorithm) { verifyHostAlgoLabel(observed.algorithm) }
+    val extracted = extractSha256Fingerprint(independent)
+    val matches = extracted != null && extracted == observed.fingerprint
+    val mismatch = extracted != null && extracted != observed.fingerprint
+    val missingFormat = independent.isNotBlank() && extracted == null && independent.trim().length >= 16
+
+    if (hostChanged) {
+        StatusBanner(
+            text = labels.hostChangedWarning,
+            icon = Icons.Rounded.GppBad,
+            tone = StatusTone.DANGER,
+            politeLiveRegion = true,
+        )
+    }
+
+    val cardBorder = if (hostChanged) {
+        BorderStroke(1.dp, semantic.danger.copy(alpha = 0.55f))
+    } else {
+        BorderStroke(1.dp, semantic.warning.copy(alpha = 0.45f))
+    }
+
+    SurfaceCard(border = cardBorder, contentSpacing = MythenSpacing.md) {
+        Text(
+            text = labels.unverified,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .focusRequester(focusRequester)
+                .semantics { heading() }
+                .focusable(),
+        )
+
+        Text(
+            text = if (isIndonesian) {
+                "Langkah ini memastikan Anda terhubung ke VPS asli (bukan server palsu). Belum ada password atau key yang dikirim."
+            } else {
+                "This check confirms you reached your real VPS (not an impostor). No password or key has been sent yet."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = semantic.subtleText,
+        )
+
+        if (savedPin != null) {
+            Text(
+                text = labels.replaceNote,
+                style = MaterialTheme.typography.bodyMedium,
+                color = semantic.subtleText,
+            )
+            PinCodeBlock(label = labels.savedPinLabel, pin = savedPin)
+        }
+
+        HorizontalDivider(color = semantic.borderSubtle)
+
+        // Step 1: Run exact command on VPS console
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+        ) {
+            StepBadge(1)
+            Text(
+                text = if (isIndonesian) "Jalankan perintah ini di konsol VPS" else "Run this command on your VPS console",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        CompactToggleChip(
+            label = if (isIndonesian) {
+                "Tambahkan sudo (jika Permission denied)"
+            } else {
+                "Add sudo (if Permission denied)"
+            },
+            selected = useSudo,
+            onClick = {
+                useSudo = !useSudo
+                cmdCopied = false
+            },
+        )
+        CodeBlock(
+            text = command,
+            scrollableHorizontally = true,
+            trailingAction = {
+                TextButton(
+                    onClick = {
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("SSH host key check", command),
+                        )
+                        cmdCopied = true
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Icon(
+                        imageVector = if (cmdCopied) Icons.Rounded.CheckCircle else Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text(
+                        text = if (cmdCopied) {
+                            if (isIndonesian) "Disalin" else "Copied"
+                        } else {
+                            if (isIndonesian) "Salin" else "Copy"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            },
+        )
+        Text(
+            text = if (isIndonesian) {
+                "Bisa dijalankan oleh root, user dengan sudo, maupun user biasa tanpa sudo karena .pub adalah kunci publik. Aktifkan sudo di atas jika muncul Permission denied. Jika tidak punya sudo atau tidak punya akses shell (misalnya SFTP-only), cek lewat konsol/boot log penyedia VPS atau minta fingerprint ke admin server."
+            } else {
+                "Works for root, sudo, and regular users without sudo on standard servers because .pub is a public key. Turn on sudo above if you get Permission denied. If you have no sudo or no shell access (such as SFTP-only), check the VPS provider console/boot log or ask your server administrator."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = semantic.subtleText,
+        )
+
+        // Step 2: Compare fingerprint shown by server
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+        ) {
+            StepBadge(2)
+            Text(
+                text = if (isIndonesian) "Cocokkan dengan sidik jari dari server" else "Compare with what the server sent",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        PinCodeBlock(label = labels.observedPinLabel, pin = observed)
+
+        // Step 3: Paste SHA256 or entire ssh-keygen output line
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+        ) {
+            StepBadge(3)
+            Text(
+                text = if (isIndonesian) "Tempel hasil dari konsol ke sini" else "Paste the console output here",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+
+        OutlinedTextField(
+            value = independent,
+            onValueChange = { independent = it },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2,
+            maxLines = 4,
+            textStyle = MythenMonospaceStyle.copy(color = MaterialTheme.colorScheme.onSurface),
+            shape = RoundedCornerShape(MythenSpacing.controlRadius),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = semantic.borderSubtle,
+                focusedContainerColor = semantic.surfaceCode,
+                unfocusedContainerColor = semantic.surfaceCode,
+            ),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Ascii,
+                imeAction = ImeAction.Done,
+            ),
+            label = {
+                Text(
+                    if (isIndonesian) "SHA256:... atau seluruh baris output" else "SHA256:... or full output line",
+                )
+            },
+            placeholder = { Text("256 SHA256:... server-host ($algoLabel)") },
+            supportingText = {
+                Text(
+                    if (isIndonesian) {
+                        "Boleh tempel satu baris penuh hasil ssh-keygen -lf (komentar di ujung bebas), atau hanya bagian SHA256:... saja. Mythen mengambil SHA256 otomatis."
+                    } else {
+                        "Paste the full ssh-keygen -lf output line (trailing comment does not matter), or just SHA256:...; Mythen extracts SHA256 automatically."
+                    },
+                )
+            },
+            isError = mismatch,
+        )
+
+        if (matches) {
+            StatusPill(
+                text = if (isIndonesian) "Cocok dengan server. Siap disimpan." else "Matches server. Ready to save.",
+                icon = Icons.Rounded.CheckCircle,
+                tone = StatusTone.SUCCESS,
+            )
+        } else if (mismatch) {
+            StatusBanner(
+                text = labels.problem(SshProblem.WRONG_PIN),
+                icon = Icons.Rounded.ErrorOutline,
+                tone = StatusTone.DANGER,
+                politeLiveRegion = true,
+            )
+        } else if (missingFormat) {
+            StatusBanner(
+                text = if (isIndonesian) {
+                    "Belum ditemukan format SHA256:... (43 karakter setelah SHA256:). Pastikan seluruh baris tersalin."
+                } else {
+                    "No SHA256:... fingerprint found yet (43 characters after SHA256:). Make sure the full line is copied."
+                },
+                icon = Icons.Rounded.Info,
+                tone = StatusTone.WARNING,
+            )
+        }
+
+        PrimaryButton(
+            text = if (savedPin == null) labels.trust else labels.replace,
+            icon = Icons.Rounded.VerifiedUser,
+            enabled = matches,
+            onClick = {
+                val verified = extracted ?: return@PrimaryButton
+                independent = ""
+                actions.verifyHostPin(id, verified)
+            },
+        )
+    }
+
+    SecondaryTonalButton(
+        text = labels.probe,
+        icon = Icons.Rounded.Sync,
+        onClick = { actions.probeHost(id) },
+    )
+
+    LaunchedEffect(observed) {
+        focusRequester.requestFocus()
+    }
+}
+
+@Composable
+private fun PinCodeBlock(label: String, pin: HostPin) {
+    CodeBlock(
+        label = label,
+        text = "${pin.algorithm}\n${pin.fingerprint}",
+        scrollableHorizontally = true,
+    )
+}
+
+@Composable
+private fun SignInSection(
+    view: ProfileView,
+    labels: SshLabels,
+    actions: SshActions,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val id = view.profile.id
+    var method by remember(id) { mutableStateOf(LoginMethod.DEVICE) }
+    var passphrase by remember(id) { mutableStateOf("") }
+    var passphraseVisible by remember(id) { mutableStateOf(false) }
+    var password by remember(id) { mutableStateOf("") }
+    var passwordVisible by remember(id) { mutableStateOf(false) }
+
+    OnPause {
+        passphrase = ""
+        password = ""
+        passphraseVisible = false
+        passwordVisible = false
+    }
+
+    SurfaceCard(contentSpacing = MythenSpacing.md) {
+        Text(
+            text = labels.auth,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() },
+        )
+
+        SegmentedChipRow(
+            options = listOf(
+                SegmentedOption(LoginMethod.DEVICE, labels.method(LoginMethod.DEVICE)),
+                SegmentedOption(LoginMethod.FILE, labels.method(LoginMethod.FILE)),
+                SegmentedOption(LoginMethod.PASSWORD, labels.method(LoginMethod.PASSWORD)),
+            ),
+            selected = method,
+            onSelect = { next ->
+                if (next != method) {
+                    passphrase = ""
+                    password = ""
+                    passphraseVisible = false
+                    passwordVisible = false
+                    method = next
+                }
+            },
+        )
+
+        when (method) {
+            LoginMethod.DEVICE -> {
+                var confirmDeleteKey by remember(id) { mutableStateOf(false) }
+                OnPause { confirmDeleteKey = false }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                ) {
+                    StatusPill(
+                        text = labels.keyOnPhoneRecommended,
+                        icon = Icons.Rounded.Key,
+                        tone = StatusTone.SUCCESS,
+                    )
+                }
+
+                Text(
+                    text = labels.deviceNote,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = semantic.subtleText,
+                )
+
+                val pubKey = view.devicePublicKey
+                if (view.hasDeviceKey && !pubKey.isNullOrBlank()) {
+                    Text(
+                        text = labels.enroll,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantic.subtleText,
+                    )
+                    CodeBlock(
+                        text = pubKey,
+                        scrollableHorizontally = true,
+                        trailingAction = {
+                            TextButton(
+                                onClick = { actions.copyDevicePublicKey(id) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text(
+                                    text = labels.copyPublicKey,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        },
+                    )
+                    if (view.copiedPublicKeyNotice) {
+                        StatusPill(
+                            text = labels.copiedNotice,
+                            icon = Icons.Rounded.CheckCircle,
+                            tone = StatusTone.SUCCESS,
+                            politeLiveRegion = true,
+                        )
+                    }
+                    PrimaryButton(
+                        text = labels.connectButton,
+                        onClick = { actions.connectDeviceKey(id) },
+                    )
+                    DangerTextButton(
+                        text = labels.deleteDeviceKey,
+                        icon = Icons.Rounded.DeleteOutline,
+                        onClick = { confirmDeleteKey = true },
+                    )
+                } else {
+                    PrimaryButton(
+                        text = labels.generate,
+                        icon = Icons.Rounded.Key,
+                        onClick = { actions.generateDeviceKey(id) },
+                    )
+                }
+
+                if (confirmDeleteKey) {
+                    AlertDialog(
+                        onDismissRequest = { confirmDeleteKey = false },
+                        title = { Text(labels.deleteDeviceKey, style = MaterialTheme.typography.titleLarge) },
+                        text = { Text(labels.removeNote, style = MaterialTheme.typography.bodyMedium) },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    confirmDeleteKey = false
+                                    actions.deleteDeviceKey(id)
+                                },
+                            ) {
+                                Text(
+                                    text = labels.deleteDeviceKey,
+                                    color = semantic.danger,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmDeleteKey = false }) {
+                                Text(labels.cancelButton, style = MaterialTheme.typography.labelLarge)
+                            }
+                        },
+                    )
+                }
+            }
+
+            LoginMethod.FILE -> {
+                Text(
+                    text = labels.file,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = semantic.subtleText,
+                )
+
+                SecondaryTonalButton(
+                    text = labels.pickKeyFile,
+                    icon = Icons.Rounded.UploadFile,
+                    onClick = { actions.requestPickKeyFile(id) },
+                )
+
+                val keyName = view.importedKeyName
+                if (!keyName.isNullOrBlank()) {
+                    StatusPill(
+                        text = keyName,
+                        icon = Icons.Rounded.CheckCircle,
+                        tone = StatusTone.SUCCESS,
+                    )
+                }
+
+                val keyError = view.importedKeyError
+                if (keyError != null && keyError != KeyBoundaryStatus.OK) {
+                    StatusBanner(
+                        text = labels.keyBoundaryError(keyError),
+                        icon = Icons.Rounded.WarningAmber,
+                        tone = StatusTone.DANGER,
+                        politeLiveRegion = true,
+                    )
+                }
+
+                SecretTextField(
+                    value = passphrase,
+                    onValueChange = { passphrase = it },
+                    label = labels.passphraseOptional,
+                    visible = passphraseVisible,
+                    onToggleVisible = { passphraseVisible = !passphraseVisible },
+                    showLabel = labels.showPassword,
+                    hideLabel = labels.hidePassword,
+                )
+
+                PrimaryButton(
+                    text = labels.connectButton,
+                    enabled = !keyName.isNullOrBlank(),
+                    onClick = {
+                        val chars = if (passphrase.isEmpty()) null else passphrase.toCharArray()
+                        passphrase = ""
+                        passphraseVisible = false
+                        actions.connectImportedKey(id, chars)
+                    },
+                )
+            }
+
+            LoginMethod.PASSWORD -> {
+                StatusBanner(
+                    text = labels.transient,
+                    icon = Icons.Rounded.Info,
+                    tone = StatusTone.ACCENT,
+                )
+
+                SecretTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = labels.password,
+                    visible = passwordVisible,
+                    onToggleVisible = { passwordVisible = !passwordVisible },
+                    showLabel = labels.showPassword,
+                    hideLabel = labels.hidePassword,
+                )
+
+                PrimaryButton(
+                    text = labels.connectButton,
+                    enabled = password.isNotEmpty(),
+                    onClick = {
+                        val chars = password.toCharArray()
+                        password = ""
+                        passwordVisible = false
+                        actions.connectPassword(id, chars)
+                    },
+                )
+            }
+        }
+    }
+
+    Text(
+        text = labels.noFallback,
+        style = MaterialTheme.typography.bodySmall,
+        color = semantic.subtleText,
+        modifier = Modifier.padding(horizontal = MythenSpacing.xs),
+    )
+
+    view.profile.pin?.let { savedPin ->
+        SurfaceCard(contentPadding = PaddingValues(MythenSpacing.md)) {
+            PinCodeBlock(label = labels.savedPinLabel, pin = savedPin)
+        }
+    }
+}
+
+@Composable
+private fun SecretTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    visible: Boolean,
+    onToggleVisible: () -> Unit,
+    showLabel: String,
+    hideLabel: String,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) },
+        singleLine = true,
+        shape = RoundedCornerShape(MythenSpacing.controlRadius),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = semantic.borderSubtle,
+            focusedContainerColor = semantic.surfaceCode,
+            unfocusedContainerColor = semantic.surfaceCode,
+        ),
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Done,
+        ),
+        trailingIcon = {
+            IconButton(onClick = onToggleVisible) {
+                Icon(
+                    imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = if (visible) hideLabel else showLabel,
+                    tint = semantic.subtleText,
+                )
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ConnectedHostSection(
+    view: ProfileView,
+    labels: SshLabels,
+    actions: SshActions,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val id = view.profile.id
+    val expiresAt = view.pendingInspectionExpiresAtMs
+    var nowMs by remember(expiresAt) { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(expiresAt) {
+        if (expiresAt != null) {
+            while (true) {
+                val current = System.currentTimeMillis()
+                nowMs = current
+                if (current >= expiresAt) break
+                delay(1000L)
+            }
+        }
+    }
+
+    val pendingActive = expiresAt != null && nowMs < expiresAt
+    val pendingExpired = expiresAt != null && nowMs >= expiresAt
+    val remainingSec = if (expiresAt != null && nowMs < expiresAt) {
+        ((expiresAt - nowMs) / 1000L).coerceAtLeast(1L)
+    } else {
+        0L
+    }
+
+    // Connection summary header
+    SurfaceCard(contentSpacing = MythenSpacing.md) {
+        CodeBlock(
+            text = view.profile.target.destination(),
+            scrollableHorizontally = true,
+        )
+        SecondaryTonalButton(
+            text = labels.disconnectButton,
+            icon = Icons.Rounded.LinkOff,
+            onClick = { actions.disconnect(id) },
+        )
+    }
+
+    // Inspection consent card
+    SurfaceCard(
+        border = if (pendingActive) BorderStroke(1.dp, semantic.warning.copy(alpha = 0.5f)) else null,
+        contentSpacing = MythenSpacing.md,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = labels.inspectPreviewButton,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            if (pendingActive) {
+                StatusPill(
+                    text = "${remainingSec}s",
+                    icon = Icons.Rounded.Schedule,
+                    tone = StatusTone.WARNING,
+                )
+            }
+        }
+
+        if (pendingActive) {
+            StatusBanner(
+                text = labels.inspectLimit,
+                icon = Icons.Rounded.WarningAmber,
+                tone = StatusTone.WARNING,
+            )
+            Text(
+                text = labels.inspectNote,
+                style = MaterialTheme.typography.bodyMedium,
+                color = semantic.subtleText,
+            )
+            PrimaryButton(
+                text = labels.approveInspect,
+                icon = Icons.Rounded.CheckCircle,
+                onClick = { actions.approveInspection(id) },
+            )
+            SecondaryTonalButton(
+                text = labels.declineInspect,
+                onClick = { actions.declineInspection(id) },
+            )
+        } else {
+            if (pendingExpired) {
+                StatusPill(
+                    text = labels.expired,
+                    icon = Icons.Rounded.Schedule,
+                    tone = StatusTone.WARNING,
+                    politeLiveRegion = true,
+                )
+            }
+            Text(
+                text = labels.inspectNote,
+                style = MaterialTheme.typography.bodyMedium,
+                color = semantic.subtleText,
+            )
+            PrimaryButton(
+                text = labels.inspectPreviewButton,
+                icon = Icons.Rounded.VerifiedUser,
+                onClick = { actions.requestInspectionPreview(id) },
+            )
+        }
+    }
+
+    // Structured HostReport card
+    view.report?.let { report ->
+        HostReportCard(report = report, labels = labels)
+    }
+
+    // Concise lost-phone revocation guidance
+    Text(
+        text = labels.revocationHint,
+        style = MaterialTheme.typography.bodySmall,
+        color = semantic.subtleText,
+        modifier = Modifier.padding(horizontal = MythenSpacing.xs),
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HostReportCard(
+    report: HostReport,
+    labels: SshLabels,
+) {
+    SurfaceCard(contentSpacing = MythenSpacing.md) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = labels.report,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+
+        StatusPill(
+            text = if (report.guidedSupported) labels.guidedModeLabel else labels.manualModeLabel,
+            icon = if (report.guidedSupported) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+            tone = if (report.guidedSupported) StatusTone.SUCCESS else StatusTone.WARNING,
+        )
+
+        SummaryRow(
+            label = labels.os,
+            value = listOf(report.os, report.version).filter { it.isNotBlank() }.joinToString(" "),
+        )
+        SummaryRow(
+            label = labels.arch,
+            value = report.arch,
+            monospace = true,
+        )
+        SummaryRow(
+            label = labels.account,
+            value = report.account,
+            monospace = true,
+        )
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+        ) {
+            CapabilityChip(
+                name = labels.capabilityShell,
+                available = report.shellUsable,
+                labels = labels,
+            )
+            CapabilityChip(
+                name = labels.capabilityPackage,
+                available = report.packageReadUsable,
+                labels = labels,
+            )
+            CapabilityChip(
+                name = labels.capabilitySftp,
+                available = report.sftp,
+                labels = labels,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CapabilityChip(
+    name: String,
+    available: Boolean,
+    labels: SshLabels,
+) {
+    StatusPill(
+        text = "$name: ${if (available) labels.capabilityAvailable else labels.capabilityUnavailable}",
+        icon = if (available) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+        tone = if (available) StatusTone.SUCCESS else StatusTone.WARNING,
+    )
+}

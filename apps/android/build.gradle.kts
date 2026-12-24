@@ -11,8 +11,8 @@ android {
         applicationId = "com.mythen.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.2.0-dev"
+        versionCode = 2
+        versionName = "0.3.0-dev"
     }
 
     buildTypes {
@@ -42,6 +42,8 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(libs.jsch)
+    implementation(libs.bcprov)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

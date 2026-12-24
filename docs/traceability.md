@@ -16,10 +16,10 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-002 | Practice | SETUP, APP | UI-01, UI-04, UI-09 | SEC-001 | Isolation · FR-002 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-003 | Replay | SETUP, APP, SESSION | UI-12, UI-01, UI-06, UI-04 | SEC-001, SEC-004 | Regression · FR-003 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-004 | First VPS | SETUP, LINK, HOST, TERM, AGENT, CHAT | UI-02, UI-03, UI-04, UI-09, UI-05, UI-07, UI-08 | SEC-002, SEC-003, SEC-005, SEC-010 | Journey · FR-004 · 8.1, 8.2 | [08](planning/phases/08-providers.md) |  | PLANNED |
-| FR-005 | Linux setup | SETUP, HOST, LINK | UI-02, UI-03, UI-04, UI-05 | SEC-003, SEC-002, SEC-006 | Compatibility · FR-005 · 8.1 | [03](planning/phases/03-ssh.md) |  | PLANNED |
-| FR-006 | Connection profiles | LINK, SESSION, STORE | UI-03, UI-06 | SEC-004, SEC-002, SEC-005 | Integration · FR-006 · 5.1, 8.3 | [03](planning/phases/03-ssh.md) |  | PLANNED |
-| FR-007 | Host trust | LINK, STORE | UI-03 | SEC-002, SEC-005 | Security · FR-007 · 5.1, 6.1 | [03](planning/phases/03-ssh.md) |  | PLANNED |
-| FR-008 | SSH login | LINK, STORE | UI-03, UI-10 | SEC-005, SEC-002 | Security · FR-008 · 5.1, 6.1 | [03](planning/phases/03-ssh.md) |  | PLANNED |
+| FR-005 | Linux setup | SETUP, HOST, LINK | UI-02, UI-03, UI-04, UI-05 | SEC-003, SEC-002, SEC-006 | Compatibility · FR-005 · 8.1 | [03](planning/phases/03-ssh.md) | [03](implementation/phase-03-ssh.md) | IMPLEMENTED |
+| FR-006 | Connection profiles | LINK, SESSION, STORE | UI-03, UI-06 | SEC-004, SEC-002, SEC-005 | Integration · FR-006 · 5.1, 8.3 | [03](planning/phases/03-ssh.md) | [03](implementation/phase-03-ssh.md) | IMPLEMENTED |
+| FR-007 | Host trust | LINK, STORE | UI-03 | SEC-002, SEC-005 | Security · FR-007 · 5.1, 6.1 | [03](planning/phases/03-ssh.md) | [03](implementation/phase-03-ssh.md) | IMPLEMENTED |
+| FR-008 | SSH login | LINK, STORE | UI-03, UI-10 | SEC-005, SEC-002 | Security · FR-008 · 5.1, 6.1 | [03](planning/phases/03-ssh.md) | [03](implementation/phase-03-ssh.md) | IMPLEMENTED |
 | FR-009 | Setup consent | SETUP, HOST, LINK | UI-04, UI-03, UI-09 | SEC-003, SEC-002, SEC-005 | Consent · FR-009 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-010 | Optional helper | HOST, SETUP, LINK, TERM, AGENT, CHAT, STORE | UI-04, UI-05, UI-07, UI-08 | SEC-006, SEC-003, SEC-004, SEC-008, SEC-010, SEC-016 | Integration · FR-010 · 5.1 | [08](planning/phases/08-providers.md) |  | PLANNED |
 | FR-011 | Terminal | TERM, SESSION, LINK | UI-05, UI-06 | SEC-004, SEC-007 | Routing · FR-011 · 8.3 | [04](planning/phases/04-terminal.md) |  | PLANNED |
@@ -65,7 +65,7 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | NFR-001 | Routing accuracy | SESSION, LINK, TERM, AGENT | UI-06, UI-05, UI-07 | SEC-004, SEC-008, SEC-020 | Stress · NFR-001 · 7.1 | [06](planning/phases/06-continuity.md) |  | PLANNED |
 | NFR-002 | Interruption safety | SESSION, LINK, TERM, AGENT | UI-06, UI-05, UI-07 | SEC-008, SEC-004, SEC-020 | Fault · NFR-002 · 7.1 | [06](planning/phases/06-continuity.md) |  | PLANNED |
 | NFR-003 | UI response | APP, SESSION, TERM | UI-06, UI-05 | SEC-004 | Performance · NFR-003 · 7.1 | [06](planning/phases/06-continuity.md) |  | PLANNED |
-| NFR-004 | Isolation under failure | LINK, SESSION, TERM | UI-03, UI-05, UI-06 | SEC-004, SEC-002 | Integration · NFR-004 · 7.1 | [03](planning/phases/03-ssh.md) |  | PLANNED |
+| NFR-004 | Isolation under failure | LINK, SESSION, TERM | UI-03, UI-05, UI-06 | SEC-004, SEC-002 | Integration · NFR-004 · 7.1 | [03](planning/phases/03-ssh.md) | [03](implementation/phase-03-ssh.md) | IMPLEMENTED |
 | NFR-005 | Secret exposure | STORE, LINK, NOTIFY | UI-10, UI-03, UI-11, UI-16 | SEC-005, SEC-012, SEC-018, SEC-021 | Inspection · NFR-005 · 7.1 | [11](planning/phases/11-personal.md) |  | PLANNED |
 | NFR-006 | Accessibility | APP, SETUP, SESSION, AGENT, LINK | UI-04, UI-06, UI-07, UI-03 | SEC-007, SEC-003, SEC-008, SEC-002 | Accessibility · NFR-006 · 7.1 | [11](planning/phases/11-personal.md) |  | PLANNED |
 | NFR-007 | Language coverage | APP, TERM, SETUP | UI-12, UI-01, UI-04, UI-05 | SEC-007, SEC-003 | Catalog · NFR-007 · 7.1 | [11](planning/phases/11-personal.md) |  | PLANNED |

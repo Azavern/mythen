@@ -1,6 +1,8 @@
 package com.mythen.android
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -15,20 +17,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.mythen.android.platform.DeviceAuthHelper
 import com.mythen.android.platform.KeystoreProtectedStorage
+import com.mythen.android.ssh.AndroidSshController
+import com.mythen.android.ssh.SshScreenState
 import com.mythen.android.strings.stringsFor
 import com.mythen.android.ui.ConsentPreviewSheet
-import com.mythen.android.ui.LiveSetupScreen
 import com.mythen.android.ui.LockScreen
 import com.mythen.android.ui.MythenTheme
 import com.mythen.android.ui.OnboardingScreen
 import com.mythen.android.ui.PracticeScreen
 import com.mythen.android.ui.SettingsHelpScreen
+import com.mythen.android.ui.SshLabels
+import com.mythen.android.ui.SshScreens
 import com.mythen.android.ui.WorkspaceScreen
+import com.mythen.android.ui.WorkspaceServerItem
+import com.mythen.android.ui.destination
+import com.mythen.android.ui.profileStatusMeta
+import com.mythen.core.AppLocale
 import com.mythen.core.ConsentOutcome
 import com.mythen.core.ConsentRequest
 import com.mythen.core.LaunchRoute
 import com.mythen.core.MythenController
-import com.mythen.core.RecoveryAction
 import com.mythen.core.SampleOnlyTransport
 import com.mythen.core.UiState
 import com.mythen.core.VersionedAppStore
@@ -40,12 +48,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var store: VersionedAppStore
     private lateinit var transport: SampleOnlyTransport
     private lateinit var controller: MythenController
+    private lateinit var sshController: AndroidSshController
 
     private var uiState by mutableStateOf<UiState?>(null)
+    private var sshState by mutableStateOf(SshScreenState())
     private var deviceSecure by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
-    private var returnFromLiveSetup by mutableStateOf(false)
-    private var dismissLastOutcomeRequestId by mutableStateOf<String?>(null)
+    private var showSsh by mutableStateOf(false)
+    private var returnToOnboarding by mutableStateOf(false)
+    private var pendingKeyPickerProfileId: String? = null
     private var didEnterBackground = false
     private var consentSequence = 0L
 
@@ -53,6 +64,16 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         controller.unlock(result.resultCode == Activity.RESULT_OK)
+    }
+
+    private val pickKeyFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val profileId = pendingKeyPickerProfileId
+        pendingKeyPickerProfileId = null
+        if (uri != null && profileId != null) {
+            sshController.onKeyFilePicked(profileId, uri)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,33 +100,46 @@ class MainActivity : ComponentActivity() {
             uiState = controller.state
         }
 
+        sshController = AndroidSshController(
+            context = applicationContext,
+            isLocked = {
+                val s = uiState ?: controller.state
+                s.locked || s.storageUnavailable
+            },
+            onCopyPublicKey = { publicKeyLine ->
+                val clipboard = getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("SSH public key", publicKeyLine))
+            },
+            onRequestPickKeyFile = { profileId ->
+                pendingKeyPickerProfileId = profileId
+                pickKeyFileLauncher.launch(arrayOf("*/*"))
+            },
+            onStateChanged = { nextSshState ->
+                sshState = nextSshState
+            },
+        )
+
         setContent {
             val currentState = uiState ?: controller.state
+            val useIndonesian = resolveIndonesian(currentState.locale)
             val strings = stringsFor(
                 locale = currentState.locale,
                 deviceIndonesian = isDeviceIndonesian(),
             )
-            val displayState = if (
-                dismissLastOutcomeRequestId != null &&
-                currentState.lastConsentResult?.requestId == dismissLastOutcomeRequestId
-            ) {
-                currentState.copy(lastConsentResult = null)
-            } else {
-                currentState
-            }
+            val sshLabels = SshLabels(useIndonesian)
 
             MythenTheme {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (currentState.locked || currentState.storageUnavailable) {
                         LockScreen(
-                            state = displayState,
+                            state = currentState,
                             strings = strings,
                             deviceSecure = deviceSecure,
                             onUnlockClick = { requestUnlock(strings.lockTitle, strings.lockSubtitle) },
                         )
                     } else if (showSettings && currentState.route != LaunchRoute.PRACTICE) {
                         SettingsHelpScreen(
-                            state = displayState,
+                            state = currentState,
                             strings = strings,
                             onSelectLocale = { locale -> controller.setLocale(locale) },
                             onSetLockEnabled = { enabled ->
@@ -116,45 +150,43 @@ class MainActivity : ComponentActivity() {
                             },
                             onReplayTutorial = {
                                 showSettings = false
-                                returnFromLiveSetup = false
+                                showSsh = false
                                 controller.startPractice(isReplay = true)
                             },
                             onBack = { showSettings = false },
                         )
                     } else {
-                        val effectiveRoute = if (
-                            currentState.route == LaunchRoute.LIVE_SETUP && returnFromLiveSetup
-                        ) {
-                            if (currentState.tutorialDismissed) {
-                                LaunchRoute.WORKSPACE
-                            } else {
-                                LaunchRoute.ONBOARDING
-                            }
-                        } else {
-                            currentState.route
+                        val effectiveRoute = when {
+                            showSsh && currentState.route != LaunchRoute.PRACTICE -> LaunchRoute.LIVE_SETUP
+                            currentState.route == LaunchRoute.LIVE_SETUP && returnToOnboarding -> LaunchRoute.ONBOARDING
+                            currentState.route == LaunchRoute.LIVE_SETUP && !showSsh -> LaunchRoute.WORKSPACE
+                            else -> currentState.route
                         }
 
                         when (effectiveRoute) {
                             LaunchRoute.ONBOARDING -> OnboardingScreen(
-                                state = displayState,
+                                state = currentState,
                                 strings = strings,
                                 onStartSetup = {
-                                    returnFromLiveSetup = false
+                                    returnToOnboarding = false
+                                    showSsh = true
                                     controller.startLiveSetup()
                                 },
                                 onTrySimulation = {
-                                    returnFromLiveSetup = false
+                                    returnToOnboarding = false
+                                    showSsh = false
                                     controller.startPractice(isReplay = false)
                                 },
                                 onSkip = {
-                                    returnFromLiveSetup = false
+                                    returnToOnboarding = false
+                                    showSsh = false
                                     controller.selectSkipOnboarding()
                                 },
                                 onSelectLocale = { locale -> controller.setLocale(locale) },
                             )
 
                             LaunchRoute.PRACTICE -> PracticeScreen(
-                                state = displayState,
+                                state = currentState,
                                 strings = strings,
                                 transcript = currentState.practiceTranscript,
                                 totalSteps = PRACTICE_TOTAL_STEPS,
@@ -175,37 +207,50 @@ class MainActivity : ComponentActivity() {
                             )
 
                             LaunchRoute.WORKSPACE -> WorkspaceScreen(
-                                state = displayState,
+                                state = currentState,
                                 strings = strings,
+                                servers = sshState.profiles.map { view ->
+                                    val status = profileStatusMeta(view, sshLabels)
+                                    WorkspaceServerItem(
+                                        id = view.profile.id,
+                                        label = view.profile.label,
+                                        destination = view.profile.target.destination(),
+                                        statusText = status.text,
+                                        statusIcon = status.icon,
+                                        statusTone = status.tone,
+                                    )
+                                },
                                 onDraftChanged = { text -> controller.updateLiveDraft(text) },
                                 onAddServer = {
-                                    returnFromLiveSetup = false
+                                    returnToOnboarding = false
+                                    showSsh = true
+                                    sshController.openAddForm()
+                                    controller.startLiveSetup()
+                                },
+                                onSelectServer = { id ->
+                                    returnToOnboarding = false
+                                    showSsh = true
+                                    sshController.selectProfile(id)
                                     controller.startLiveSetup()
                                 },
                                 onOpenSettings = { showSettings = true },
                                 onOpenConsentPreview = {
                                     openSampleConsentPreview(strings.possibleCharge)
                                 },
+                                onTrySimulation = {
+                                    showSsh = false
+                                    controller.startPractice(isReplay = true)
+                                },
                             )
 
-                            LaunchRoute.LIVE_SETUP -> LiveSetupScreen(
-                                state = displayState,
-                                strings = strings,
-                                onPreviewSampleStep = {
-                                    openSampleConsentPreview(strings.possibleCharge)
+                            LaunchRoute.LIVE_SETUP -> SshScreens(
+                                state = sshState,
+                                isIndonesian = useIndonesian,
+                                actions = sshController,
+                                onBack = {
+                                    showSsh = false
+                                    returnToOnboarding = !currentState.tutorialDismissed && sshState.profiles.isEmpty()
                                 },
-                                onSimulateDisconnect = {
-                                    controller.simulateDisconnectAndReconnect(SIMULATED_DISCONNECT_MS)
-                                    dismissLastOutcomeRequestId = null
-                                },
-                                onRecoveryAction = { action ->
-                                    handleRecoveryAction(
-                                        action = action,
-                                        lastRequestId = currentState.lastConsentResult?.requestId,
-                                        costNotice = strings.possibleCharge,
-                                    )
-                                },
-                                onBack = { returnFromLiveSetup = true },
                             )
                         }
 
@@ -215,7 +260,6 @@ class MainActivity : ComponentActivity() {
                                 request = activeConsent,
                                 strings = strings,
                                 onApprove = {
-                                    dismissLastOutcomeRequestId = null
                                     controller.approveActiveConsent(
                                         currentHost = activeConsent.host,
                                         currentAccount = activeConsent.account,
@@ -224,15 +268,12 @@ class MainActivity : ComponentActivity() {
                                     )
                                 },
                                 onDecline = {
-                                    dismissLastOutcomeRequestId = null
                                     controller.declineActiveConsent(isCancel = false)
                                 },
                                 onCancel = {
-                                    dismissLastOutcomeRequestId = null
                                     controller.declineActiveConsent(isCancel = true)
                                 },
                                 onSimulateUnknown = {
-                                    dismissLastOutcomeRequestId = null
                                     controller.approveActiveConsent(
                                         currentHost = activeConsent.host,
                                         currentAccount = activeConsent.account,
@@ -241,7 +282,6 @@ class MainActivity : ComponentActivity() {
                                     )
                                 },
                                 onSimulateChangedArgs = {
-                                    dismissLastOutcomeRequestId = null
                                     controller.approveActiveConsent(
                                         currentHost = activeConsent.host,
                                         currentAccount = activeConsent.account,
@@ -270,14 +310,21 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             didEnterBackground = true
+            sshController.onLockOrBackground()
             controller.onBackgrounded()
         }
+    }
+
+    override fun onDestroy() {
+        if (::sshController.isInitialized) {
+            sshController.onDestroy()
+        }
+        super.onDestroy()
     }
 
     private fun openSampleConsentPreview(costNotice: String) {
         val now = System.currentTimeMillis()
         consentSequence += 1L
-        dismissLastOutcomeRequestId = null
         controller.openConsentPreview(
             ConsentRequest(
                 requestId = "sample-req-$consentSequence",
@@ -294,24 +341,6 @@ class MainActivity : ComponentActivity() {
                 expiresAtMs = now + CONSENT_PREVIEW_TTL_MS,
             ),
         )
-    }
-
-    private fun handleRecoveryAction(
-        action: RecoveryAction,
-        lastRequestId: String?,
-        costNotice: String,
-    ) {
-        when (action) {
-            RecoveryAction.RETRY_FRESH_PREVIEW -> openSampleConsentPreview(costNotice)
-            RecoveryAction.INSPECT_TARGET,
-            RecoveryAction.RECONNECT_AND_CHECK -> {
-                controller.simulateDisconnectAndReconnect(0L)
-                dismissLastOutcomeRequestId = null
-            }
-            RecoveryAction.DISMISS -> {
-                dismissLastOutcomeRequestId = lastRequestId
-            }
-        }
     }
 
     private fun requestUnlock(title: String, description: String) {
@@ -334,6 +363,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun resolveIndonesian(locale: AppLocale): Boolean = when (locale) {
+        AppLocale.EN -> false
+        AppLocale.ID -> true
+        AppLocale.SYSTEM -> isDeviceIndonesian()
+    }
+
     private fun isDeviceIndonesian(): Boolean {
         val language = Locale.getDefault().language.lowercase(Locale.ROOT)
         return language == "id" || language == "in"
@@ -342,6 +377,5 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val PRACTICE_TOTAL_STEPS = 3
         const val CONSENT_PREVIEW_TTL_MS = 5 * 60_000L
-        const val SIMULATED_DISCONNECT_MS = 10_000L
     }
 }

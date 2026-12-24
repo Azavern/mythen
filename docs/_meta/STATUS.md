@@ -1,6 +1,6 @@
 # Mythen working state
 
-Updated 2026-12-24 · Phase 02 complete (7 targets VERIFIED) · Ready for Phase 03
+Updated 2026-12-24 · Phase 03 verified live on owner VPS and ready to push · Starting Phase 04
 
 ## 1. Resume here
 
@@ -76,3 +76,13 @@ See [phase-02-foundation.md](../implementation/phase-02-foundation.md). Matrix r
 - [VERIFIED: `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon`, 2026-12-24] `android-debug.apk` built (`compileSdk = 37`, `minSdk = 26`, `targetSdk = 36`), lint passed, zero `INTERNET` permission (`aapt2 dump permissions`).
 - [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Install `Success`, cold launch `4342 ms`, `TOTAL PSS: 140789 KB`, zero `logcat` errors; `UI-10` lock screen rendered in Indonesian (`Mythen terkunci`, `Buka kunci Mythen`, `Mode offline: tanpa izin jaringan`).
 - [VERIFIED: owner physical-phone walkthrough, 2026-12-24] Interactive walkthrough (`UI-10` unlock, `UI-01` practice/skip, `UI-06` draft, `UI-04` decline/approve/disconnect/unknown, `UI-12` EN/ID toggle and replay preserving draft) completed on the physical Android 12 USB phone. Dedicated TalkBack and 200% font-scale audit remains open for Phase 11 (`NFR-006`, `NFR-007`).
+
+## 8. Phase 03 checks on 24 December 2026
+
+See [phase-03-ssh.md](../implementation/phase-03-ssh.md). `agy` took over Phase 03 after Codex hit its weekly limit. Matrix rows `FR-005`, `FR-006`, `FR-007`, `FR-008`, and `NFR-004` are now `IMPLEMENTED` (7 `VERIFIED`, 5 `IMPLEMENTED`, 48 `PLANNED`).
+
+- [VERIFIED: `.\gradlew.bat :core:test --offline --no-daemon`, 2026-12-24] 37/37 JUnit 4 tests passed (21 Phase 02 + 16 Phase 03 SSH contract, security, and isolation tests).
+- [VERIFIED: `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon`, 2026-12-24] `android-debug.apk` (`0.3.0-dev`), zero warnings in `compileDebugKotlin`, lint passed, adaptive WebP app icon (`96.77%` smaller than source PNG) verified in `aapt2 dump badging`, `INTERNET` permission declared.
+- [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Install `Success`, cold launch `3346 ms`, zero `logcat` errors.
+- [VERIFIED: owner real-VPS physical-phone check, 2026-12-24] Owner verified the new app icon, polished UI, global and per-item host/IP eye toggles, 3-step `Verify server identity` (`sudo` toggle and neutral placeholder), and live SSH connection to a real VPS (no host/IP/credentials recorded).
+- [UNTESTED] Isolated two-host 60s outage test and Ubuntu LTS / Debian Stable image matrix remain open before promoting `FR-005` through `FR-008` and `NFR-004` from `IMPLEMENTED` to `VERIFIED`.

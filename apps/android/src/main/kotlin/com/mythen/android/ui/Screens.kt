@@ -1,12 +1,14 @@
 package com.mythen.android.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,58 +19,60 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LinkOff
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mythen.android.strings.MythenStrings
 import com.mythen.core.AppLocale
@@ -80,249 +84,14 @@ import com.mythen.core.RecoveryAction
 import com.mythen.core.RedactedEvent
 import com.mythen.core.UiState
 
-@Composable
-private fun ScreenContainer(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .safeDrawingPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = MythenSpacing.lg, vertical = MythenSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
-        content = content,
-    )
-}
-
-@Composable
-private fun MythenCard(
-    modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(MythenSpacing.cardRadius),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier.padding(MythenSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-            content = content,
-        )
-    }
-}
-
-@Composable
-private fun StatusBanner(
-    icon: ImageVector,
-    text: String,
-    accentColor: Color,
-    containerColor: Color,
-    modifier: Modifier = Modifier,
-    contentDescriptionText: String = text,
-) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
-                contentDescription = contentDescriptionText
-            },
-        shape = RoundedCornerShape(MythenSpacing.cardRadius),
-        color = containerColor,
-        border = BorderStroke(1.dp, accentColor),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = MythenSpacing.md, vertical = MythenSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-    }
-}
-
-@Composable
-private fun OfflineBadge(
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    val semanticColors = MythenThemeDefaults.semanticColors
-    Surface(
-        modifier = modifier.semantics(mergeDescendants = true) {
-            contentDescription = label
-        },
-        shape = RoundedCornerShape(MythenSpacing.cardRadius),
-        color = semanticColors.accentContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = MythenSpacing.md, vertical = MythenSpacing.xs + 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.xs + 2.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.CloudOff,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = semanticColors.onAccentContainer,
-            )
-        }
-    }
-}
-
-@Composable
-private fun PrimaryActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null,
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = MythenSpacing.minTouch),
-        shape = RoundedCornerShape(MythenSpacing.cardRadius),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(MythenSpacing.sm))
-        }
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun SecondaryActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: ImageVector? = null,
-    borderColor: Color = MaterialTheme.colorScheme.outline,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = MythenSpacing.minTouch),
-        shape = RoundedCornerShape(MythenSpacing.cardRadius),
-        border = BorderStroke(1.dp, if (enabled) borderColor else MaterialTheme.colorScheme.outlineVariant),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(MythenSpacing.sm))
-        }
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun ScreenTopBar(
-    title: String,
-    modifier: Modifier = Modifier,
-    onBack: (() -> Unit)? = null,
-    backLabel: String = "",
-    trailingContent: (@Composable () -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-    ) {
-        if (onBack != null) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.sizeIn(
-                    minWidth = MythenSpacing.minTouch,
-                    minHeight = MythenSpacing.minTouch,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = backLabel,
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
-        )
-        trailingContent?.invoke()
-    }
-}
-
-@Composable
-private fun LabeledValueBlock(
-    label: String,
-    value: String,
-    monospace: Boolean = false,
-    highlightColor: Color? = null,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = highlightColor ?: MythenThemeDefaults.semanticColors.subtleText,
-        )
-        Text(
-            text = value,
-            style = if (monospace) MythenMonospaceStyle else MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
+data class WorkspaceServerItem(
+    val id: String,
+    val label: String,
+    val destination: String,
+    val statusText: String,
+    val statusIcon: ImageVector,
+    val statusTone: StatusTone,
+)
 
 // UI-10: Lock screen masks all protected content and never approves pending consent.
 @Composable
@@ -333,77 +102,67 @@ fun LockScreen(
     onUnlockClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val semanticColors = MythenThemeDefaults.semanticColors
+    val semantic = MythenThemeDefaults.semanticColors
+    MythenScaffold(
+        modifier = modifier,
+        contentVerticalArrangement = Arrangement.Center,
+        contentHorizontalAlignment = Alignment.CenterHorizontally,
+        contentPadding = PaddingValues(horizontal = MythenSpacing.xl, vertical = MythenSpacing.xl),
+    ) {
+        MythenBrandMark(
+            size = 64.dp,
+            contentDescription = strings.appTitle,
+        )
+        Spacer(modifier = Modifier.height(MythenSpacing.sm))
+        Text(
+            text = strings.lockTitle,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = strings.lockSubtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = semantic.subtleText,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 360.dp),
+        )
 
-    ScreenContainer(modifier = modifier) {
-        Spacer(modifier = Modifier.height(MythenSpacing.lg))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Lock,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp),
-            )
-            Text(
-                text = strings.appTitle,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        }
-
-        MythenCard(
-            borderColor = if (state.storageUnavailable) semanticColors.danger else MaterialTheme.colorScheme.outline,
-        ) {
-            Text(
-                text = strings.lockTitle,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = strings.lockSubtitle,
-                style = MaterialTheme.typography.bodyLarge,
-                color = semanticColors.subtleText,
-            )
-
-            if (state.storageUnavailable) {
-                StatusBanner(
-                    icon = Icons.Rounded.ErrorOutline,
-                    text = strings.lockStorageUnavailable,
-                    accentColor = semanticColors.danger,
-                    containerColor = semanticColors.dangerContainer,
-                )
-            }
-
-            if (!deviceSecure && !state.storageUnavailable) {
-                StatusBanner(
-                    icon = Icons.Rounded.WarningAmber,
-                    text = strings.lockNoDeviceCredentialHint,
-                    accentColor = semanticColors.warning,
-                    containerColor = semanticColors.warningContainer,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(MythenSpacing.xs))
-
-            PrimaryActionButton(
-                text = strings.unlockButton,
-                icon = Icons.Rounded.LockOpen,
-                enabled = !state.storageUnavailable,
-                onClick = onUnlockClick,
+        if (state.storageUnavailable) {
+            Spacer(modifier = Modifier.height(MythenSpacing.sm))
+            StatusBanner(
+                text = strings.lockStorageUnavailable,
+                icon = Icons.Rounded.ErrorOutline,
+                tone = StatusTone.DANGER,
+                modifier = Modifier.widthIn(max = 420.dp),
             )
         }
 
-        OfflineBadge(label = strings.noLiveNetworkBadge)
+        Spacer(modifier = Modifier.height(MythenSpacing.md))
+
+        PrimaryButton(
+            text = strings.unlockButton,
+            enabled = !state.storageUnavailable,
+            onClick = onUnlockClick,
+            modifier = Modifier.widthIn(max = 360.dp),
+        )
+
+        if (!deviceSecure && !state.storageUnavailable) {
+            Text(
+                text = strings.lockNoDeviceCredentialHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = semantic.subtleText,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .widthIn(max = 360.dp)
+                    .padding(top = MythenSpacing.sm),
+            )
+        }
     }
 }
 
-// UI-01: Welcome / onboarding with three choices and immediate locale switcher.
+// UI-01: Welcome / onboarding with three clear actions and top-right locale toggle.
 @Composable
 fun OnboardingScreen(
     state: UiState,
@@ -414,127 +173,75 @@ fun OnboardingScreen(
     onSelectLocale: (AppLocale) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ScreenContainer(modifier = modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+    val semantic = MythenThemeDefaults.semanticColors
+    val isIndonesian = strings.back == "Kembali"
+
+    MythenScaffold(
+        modifier = modifier,
+        title = "",
+        actions = {
+            Row(
+                modifier = Modifier.padding(end = MythenSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompactToggleChip(
+                    label = "EN",
+                    selected = !isIndonesian,
+                    onClick = { onSelectLocale(AppLocale.EN) },
+                )
+                CompactToggleChip(
+                    label = "ID",
+                    selected = isIndonesian,
+                    onClick = { onSelectLocale(AppLocale.ID) },
+                )
+            }
+        },
+        contentVerticalArrangement = Arrangement.Center,
+        contentHorizontalAlignment = Alignment.CenterHorizontally,
+        contentPadding = PaddingValues(horizontal = MythenSpacing.xl, vertical = MythenSpacing.lg),
+    ) {
+        MythenBrandMark(
+            size = 72.dp,
+            contentDescription = strings.appTitle,
+        )
+        Spacer(modifier = Modifier.height(MythenSpacing.sm))
+        Text(
+            text = strings.onboardingTitle,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = strings.onboardingSubtitle,
+            style = MaterialTheme.typography.bodyLarge,
+            color = semantic.subtleText,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 380.dp),
+        )
+
+        Spacer(modifier = Modifier.height(MythenSpacing.xl))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 380.dp),
+            verticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
         ) {
-            Text(
-                text = strings.appTitle,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-            LocaleTogglePill(
-                currentLocale = state.locale,
-                onSelectLocale = onSelectLocale,
-                languageLabel = strings.languageLabel,
-            )
-        }
-
-        OfflineBadge(label = strings.noLiveNetworkBadge)
-
-        MythenCard {
-            Text(
-                text = strings.onboardingTitle,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Text(
-                text = strings.onboardingSubtitle,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MythenThemeDefaults.semanticColors.subtleText,
-            )
-
-            Spacer(modifier = Modifier.height(MythenSpacing.sm))
-
-            PrimaryActionButton(
+            PrimaryButton(
                 text = strings.startSetup,
                 icon = Icons.Rounded.PlayArrow,
                 onClick = onStartSetup,
             )
-            SecondaryActionButton(
+            SecondaryTonalButton(
                 text = strings.trySimulation,
                 icon = Icons.Rounded.Science,
-                borderColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.primary,
                 onClick = onTrySimulation,
             )
-            TextButton(
+            QuietTextButton(
+                text = strings.skip,
                 onClick = onSkip,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = MythenSpacing.minTouch),
-            ) {
-                Text(
-                    text = strings.skip,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LocaleTogglePill(
-    currentLocale: AppLocale,
-    onSelectLocale: (AppLocale) -> Unit,
-    languageLabel: String,
-) {
-    Row(
-        modifier = Modifier.semantics { contentDescription = languageLabel },
-        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Translate,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-        LocaleChipButton(
-            label = "EN",
-            selected = currentLocale == AppLocale.EN,
-            onClick = { onSelectLocale(AppLocale.EN) },
-        )
-        LocaleChipButton(
-            label = "ID",
-            selected = currentLocale == AppLocale.ID,
-            onClick = { onSelectLocale(AppLocale.ID) },
-        )
-    }
-}
-
-@Composable
-private fun LocaleChipButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val container = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-    val content = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-    Surface(
-        modifier = Modifier
-            .heightIn(min = MythenSpacing.minTouch)
-            .semantics { contentDescription = label }
-            .clickable(role = Role.RadioButton, onClick = onClick),
-        shape = RoundedCornerShape(MythenSpacing.cardRadius),
-        color = container,
-        border = BorderStroke(1.dp, border),
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = MythenSpacing.md, vertical = MythenSpacing.sm),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = content,
             )
         }
     }
@@ -552,89 +259,71 @@ fun PracticeScreen(
     onExitPractice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val semanticColors = MythenThemeDefaults.semanticColors
     val safeTotalSteps = totalSteps.coerceAtLeast(1)
     val currentStep = (state.practiceStep + 1).coerceIn(1, safeTotalSteps)
     val isLastStep = state.practiceCompleted || currentStep >= safeTotalSteps
+    val progress = currentStep.toFloat() / safeTotalSteps.toFloat()
 
-    ScreenContainer(modifier = modifier) {
-        ScreenTopBar(
-            title = strings.practiceTitle,
-            onBack = onExitPractice,
-            backLabel = strings.exitPractice,
-        )
-
-        StatusBanner(
-            icon = Icons.Rounded.Science,
+    MythenScaffold(
+        modifier = modifier,
+        title = strings.practiceTitle,
+        onBack = onExitPractice,
+        backLabel = strings.exitPractice,
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.lg),
+    ) {
+        StatusPill(
             text = strings.practiceNotice,
-            accentColor = semanticColors.warning,
-            containerColor = semanticColors.warningContainer,
+            icon = Icons.Rounded.Science,
+            tone = StatusTone.WARNING,
         )
 
-        MythenCard {
+        SurfaceCard(contentSpacing = MythenSpacing.md) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Science,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
                 Text(
-                    text = "${strings.practiceStepLabel}: $currentStep / $safeTotalSteps",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = "${strings.practiceStepLabel} $currentStep / $safeTotalSteps",
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
+                Text(
+                    text = "${(progress * 100).toInt()}%",
+                    style = MythenMonospaceStyle.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
 
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(MythenSpacing.sm),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(
-                    modifier = Modifier.padding(MythenSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs + 2.dp),
-                ) {
-                    if (transcript.isEmpty()) {
-                        Text(
-                            text = strings.practiceNotice,
-                            style = MythenMonospaceStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        transcript.forEach { line ->
-                            Text(
-                                text = line,
-                                style = MythenMonospaceStyle,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MythenThemeDefaults.semanticColors.neutralContainer,
+            )
 
-            Spacer(modifier = Modifier.height(MythenSpacing.xs))
+            CodeBlock(
+                text = if (transcript.isEmpty()) {
+                    strings.practiceNotice
+                } else {
+                    transcript.joinToString("\n")
+                },
+            )
 
-            PrimaryActionButton(
+            PrimaryButton(
                 text = if (isLastStep) strings.practiceFinish else strings.practiceNext,
                 icon = if (isLastStep) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
                 onClick = { if (isLastStep) onFinishPractice() else onNextStep() },
-            )
-            SecondaryActionButton(
-                text = strings.exitPractice,
-                icon = Icons.Rounded.Close,
-                onClick = onExitPractice,
             )
         }
     }
 }
 
-// UI-06: Empty workspace and draft editor used to verify replay preserves live state.
+// UI-06: Home hub showing SSH servers or clean empty state, plus quiet collapsible draft note.
 @Composable
 fun WorkspaceScreen(
     state: UiState,
@@ -644,126 +333,240 @@ fun WorkspaceScreen(
     onOpenSettings: () -> Unit,
     onOpenConsentPreview: () -> Unit,
     modifier: Modifier = Modifier,
+    servers: List<WorkspaceServerItem> = emptyList(),
+    onSelectServer: (String) -> Unit = {},
+    onTrySimulation: (() -> Unit)? = null,
 ) {
-    val semanticColors = MythenThemeDefaults.semanticColors
+    val semantic = MythenThemeDefaults.semanticColors
+    var draftExpanded by remember { mutableStateOf(state.liveSession.draftText.isNotEmpty()) }
+    var revealedServerIds by rememberSaveable(
+        stateSaver = listSaver(
+            save = { it.toList() },
+            restore = { it.toSet() },
+        ),
+    ) { mutableStateOf(emptySet<String>()) }
 
-    ScreenContainer(modifier = modifier) {
-        ScreenTopBar(
-            title = strings.workspaceTitle,
-            trailingContent = {
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.sizeIn(
-                        minWidth = MythenSpacing.minTouch,
-                        minHeight = MythenSpacing.minTouch,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = strings.openSettings,
-                        tint = MaterialTheme.colorScheme.onBackground,
+    MythenScaffold(
+        modifier = modifier,
+        titleContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MythenBrandMark(
+                    size = 28.dp,
+                    contentDescription = strings.appTitle,
+                )
+                Text(
+                    text = strings.appTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+        },
+        actions = {
+            IconButton(onClick = onOpenSettings) {
+                Icon(
+                    imageVector = Icons.Rounded.Settings,
+                    contentDescription = strings.openSettings,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+        },
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+    ) {
+        if (servers.isEmpty()) {
+            SurfaceCard(
+                contentPadding = PaddingValues(
+                    horizontal = MythenSpacing.lg,
+                    vertical = MythenSpacing.xl,
+                ),
+                contentSpacing = MythenSpacing.md,
+            ) {
+                Text(
+                    text = strings.workspaceTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Text(
+                    text = strings.emptyWorkspacePrompt,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = semantic.subtleText,
+                )
+                Spacer(modifier = Modifier.height(MythenSpacing.xs))
+                PrimaryButton(
+                    text = strings.addServer,
+                    icon = Icons.Rounded.Add,
+                    onClick = onAddServer,
+                )
+                if (onTrySimulation != null) {
+                    SecondaryTonalButton(
+                        text = strings.trySimulation,
+                        icon = Icons.Rounded.Science,
+                        onClick = onTrySimulation,
+                    )
+                } else {
+                    SecondaryTonalButton(
+                        text = strings.openConsentPreview,
+                        icon = Icons.Rounded.VerifiedUser,
+                        onClick = onOpenConsentPreview,
                     )
                 }
-            },
-        )
-
-        OfflineBadge(label = strings.noLiveNetworkBadge)
-
-        MythenCard {
-            Text(
-                text = strings.emptyWorkspacePrompt,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+            }
+        } else {
+            val allServerIds = remember(servers) { servers.map { it.id }.toSet() }
+            val allHostsVisible = allServerIds.isNotEmpty() && allServerIds.all { it in revealedServerIds }
+            SectionHeading(
+                title = strings.workspaceTitle,
+                trailing = {
+                    HostVisibilityToggleButton(
+                        visible = allHostsVisible,
+                        onToggle = {
+                            revealedServerIds = if (allHostsVisible) emptySet() else allServerIds
+                        },
+                        showLabel = strings.showAllHosts,
+                        hideLabel = strings.hideAllHosts,
+                    )
+                },
             )
-            PrimaryActionButton(
+            servers.forEach { server ->
+                val hostVisible = server.id in revealedServerIds
+                SurfaceCard(
+                    onClick = { onSelectServer(server.id) },
+                    contentPadding = PaddingValues(MythenSpacing.lg),
+                    contentSpacing = MythenSpacing.sm,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(40.dp),
+                            shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                            color = semantic.accentContainer,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Dns,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = server.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            HostDestinationRow(
+                                destination = server.destination,
+                                visible = hostVisible,
+                                onToggle = {
+                                    revealedServerIds = if (hostVisible) {
+                                        revealedServerIds - server.id
+                                    } else {
+                                        revealedServerIds + server.id
+                                    }
+                                },
+                                showLabel = strings.showHostAddress,
+                                hideLabel = strings.hideHostAddress,
+                            )
+                        }
+                    }
+                    StatusPill(
+                        text = server.statusText,
+                        icon = server.statusIcon,
+                        tone = server.statusTone,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(MythenSpacing.xs))
+            PrimaryButton(
                 text = strings.addServer,
                 icon = Icons.Rounded.Add,
                 onClick = onAddServer,
             )
-            SecondaryActionButton(
-                text = strings.openConsentPreview,
-                icon = Icons.Rounded.VerifiedUser,
-                onClick = onOpenConsentPreview,
-            )
         }
 
-        MythenCard {
-            Text(
-                text = strings.draftLabel,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            OutlinedTextField(
-                value = state.liveSession.draftText,
-                onValueChange = onDraftChanged,
+        // Quiet collapsible draft note preserves UI-12 replay verification without clutter.
+        Spacer(modifier = Modifier.height(MythenSpacing.xs))
+        SurfaceCard(
+            contentPadding = PaddingValues(horizontal = MythenSpacing.lg, vertical = MythenSpacing.md),
+            contentSpacing = MythenSpacing.sm,
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 96.dp),
-                placeholder = {
+                    .heightIn(min = 40.dp)
+                    .clickable(role = Role.Button) { draftExpanded = !draftExpanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                ) {
                     Text(
-                        text = strings.draftHint,
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = strings.draftLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = semantic.subtleText,
                     )
-                },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                ),
-                shape = RoundedCornerShape(MythenSpacing.sm),
-            )
-        }
-
-        MythenCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = strings.completedStepsLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = semanticColors.subtleText,
-                )
-                Text(
-                    text = state.liveSession.completedSetupSteps.size.toString(),
-                    style = MythenMonospaceStyle.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    if (state.liveSession.draftText.isNotEmpty() && !draftExpanded) {
+                        StatusPill(
+                            text = "${state.liveSession.draftText.length}",
+                            icon = Icons.Rounded.CheckCircle,
+                            tone = StatusTone.ACCENT,
+                        )
+                    }
+                }
+                Icon(
+                    imageVector = if (draftExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = semantic.subtleText,
                 )
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = strings.liveEffectsLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = semanticColors.subtleText,
-                )
-                Text(
-                    text = state.liveSetupEffectCount.toString(),
-                    style = MythenMonospaceStyle.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface,
+            AnimatedVisibility(visible = draftExpanded) {
+                OutlinedTextField(
+                    value = state.liveSession.draftText,
+                    onValueChange = onDraftChanged,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = MythenSpacing.xs)
+                        .heightIn(min = 88.dp),
+                    placeholder = {
+                        Text(
+                            text = strings.draftHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = semantic.borderSubtle,
+                        focusedContainerColor = semantic.surfaceCode,
+                        unfocusedContainerColor = semantic.surfaceCode,
+                    ),
+                    shape = RoundedCornerShape(MythenSpacing.controlRadius),
                 )
             }
         }
-
-        SecondaryActionButton(
-            text = strings.openSettings,
-            icon = Icons.Rounded.Settings,
-            onClick = onOpenSettings,
-        )
     }
 }
 
-// UI-04 launcher: Live setup step inspection, disconnect simulation, and last outcome recovery.
+// UI-04 secondary preview sheet retained for explicit simulation / consent inspection.
 @Composable
 fun LiveSetupScreen(
     state: UiState,
@@ -774,45 +577,35 @@ fun LiveSetupScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val semanticColors = MythenThemeDefaults.semanticColors
     val lastResult = state.lastConsentResult
 
-    ScreenContainer(modifier = modifier) {
-        ScreenTopBar(
-            title = strings.liveSetupTitle,
-            onBack = onBack,
-            backLabel = strings.back,
-        )
-
-        OfflineBadge(label = strings.noLiveNetworkBadge)
-
+    MythenScaffold(
+        modifier = modifier,
+        title = strings.liveSetupTitle,
+        onBack = onBack,
+        backLabel = strings.back,
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+    ) {
         StatusBanner(
-            icon = Icons.Rounded.WarningAmber,
             text = strings.possibleCharge,
-            accentColor = semanticColors.warning,
-            containerColor = semanticColors.warningContainer,
+            icon = Icons.Rounded.WarningAmber,
+            tone = StatusTone.WARNING,
         )
 
-        MythenCard {
+        SurfaceCard {
             Text(
                 text = strings.liveSetupSubtitle,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-
-            Spacer(modifier = Modifier.height(MythenSpacing.xs))
-
-            PrimaryActionButton(
+            PrimaryButton(
                 text = strings.previewSampleStep,
                 icon = Icons.Rounded.VerifiedUser,
                 onClick = onPreviewSampleStep,
             )
-
-            SecondaryActionButton(
+            SecondaryTonalButton(
                 text = strings.simulateDisconnect,
                 icon = Icons.Rounded.LinkOff,
-                borderColor = semanticColors.warning,
-                contentColor = MaterialTheme.colorScheme.onSurface,
                 onClick = onSimulateDisconnect,
             )
         }
@@ -824,12 +617,6 @@ fun LiveSetupScreen(
                 onRecoveryAction = onRecoveryAction,
             )
         }
-
-        SecondaryActionButton(
-            text = strings.back,
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            onClick = onBack,
-        )
     }
 }
 
@@ -839,111 +626,64 @@ private fun ConsentOutcomeCard(
     strings: MythenStrings,
     onRecoveryAction: (RecoveryAction) -> Unit,
 ) {
-    val semanticColors = MythenThemeDefaults.semanticColors
-    val (label, icon, accent, container) = when (result.outcome) {
-        ConsentOutcome.APPROVED -> OutcomeVisual(
-            label = strings.outcomeApproved,
-            icon = Icons.Rounded.CheckCircle,
-            accent = MaterialTheme.colorScheme.primary,
-            container = semanticColors.accentContainer,
-        )
-        ConsentOutcome.CANCELLED -> OutcomeVisual(
-            label = strings.outcomeCancelled,
-            icon = Icons.Rounded.Close,
-            accent = semanticColors.subtleText,
-            container = MaterialTheme.colorScheme.surfaceVariant,
-        )
-        ConsentOutcome.REFUSED -> OutcomeVisual(
-            label = strings.outcomeRefused,
-            icon = Icons.Rounded.Cancel,
-            accent = semanticColors.danger,
-            container = semanticColors.dangerContainer,
-        )
-        ConsentOutcome.EXPIRED -> OutcomeVisual(
-            label = strings.outcomeExpired,
-            icon = Icons.Rounded.Schedule,
-            accent = semanticColors.warning,
-            container = semanticColors.warningContainer,
-        )
-        ConsentOutcome.FAILED -> OutcomeVisual(
-            label = strings.outcomeFailed,
-            icon = Icons.Rounded.ErrorOutline,
-            accent = semanticColors.danger,
-            container = semanticColors.dangerContainer,
-        )
-        ConsentOutcome.UNKNOWN -> OutcomeVisual(
-            label = strings.outcomeUnknown,
-            icon = Icons.Rounded.WarningAmber,
-            accent = semanticColors.warning,
-            container = semanticColors.warningContainer,
-        )
-        ConsentOutcome.PENDING -> OutcomeVisual(
-            label = strings.outcomePending,
-            icon = Icons.Rounded.Schedule,
-            accent = MaterialTheme.colorScheme.primary,
-            container = semanticColors.accentContainer,
-        )
+    val semantic = MythenThemeDefaults.semanticColors
+    val (label, icon, tone) = when (result.outcome) {
+        ConsentOutcome.APPROVED -> Triple(strings.outcomeApproved, Icons.Rounded.CheckCircle, StatusTone.SUCCESS)
+        ConsentOutcome.CANCELLED -> Triple(strings.outcomeCancelled, Icons.Rounded.Close, StatusTone.NEUTRAL)
+        ConsentOutcome.REFUSED -> Triple(strings.outcomeRefused, Icons.Rounded.Cancel, StatusTone.DANGER)
+        ConsentOutcome.EXPIRED -> Triple(strings.outcomeExpired, Icons.Rounded.Schedule, StatusTone.WARNING)
+        ConsentOutcome.FAILED -> Triple(strings.outcomeFailed, Icons.Rounded.ErrorOutline, StatusTone.DANGER)
+        ConsentOutcome.UNKNOWN -> Triple(strings.outcomeUnknown, Icons.Rounded.WarningAmber, StatusTone.WARNING)
+        ConsentOutcome.PENDING -> Triple(strings.outcomePending, Icons.Rounded.Schedule, StatusTone.ACCENT)
     }
 
-    MythenCard(borderColor = accent) {
-        StatusBanner(
-            icon = icon,
-            text = label,
-            accentColor = accent,
-            containerColor = container,
-        )
+    val border = when (tone) {
+        StatusTone.WARNING -> BorderStroke(1.dp, semantic.warning.copy(alpha = 0.45f))
+        StatusTone.DANGER -> BorderStroke(1.dp, semantic.danger.copy(alpha = 0.5f))
+        else -> null
+    }
+
+    SurfaceCard(border = border) {
+        StatusPill(text = label, icon = icon, tone = tone)
 
         if (result.outcome == ConsentOutcome.UNKNOWN) {
             Text(
                 text = strings.unknownDelivery,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         }
 
         if (result.messageKey.isNotBlank()) {
-            Text(
+            CodeBlock(
                 text = "${result.messageKey} (id=${result.requestId}, effects=${result.effectCount ?: "unknown"})",
-                style = MythenMonospaceStyle,
-                color = semanticColors.subtleText,
             )
         }
 
-        Spacer(modifier = Modifier.height(MythenSpacing.xs))
-
-        SecondaryActionButton(
-            text = strings.recoveryInspect,
-            icon = Icons.Rounded.Refresh,
-            borderColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.primary,
-            onClick = { onRecoveryAction(RecoveryAction.INSPECT_TARGET) },
-        )
-        SecondaryActionButton(
-            text = strings.recoveryRetry,
-            icon = Icons.Rounded.Replay,
-            onClick = { onRecoveryAction(RecoveryAction.RETRY_FRESH_PREVIEW) },
-        )
-        TextButton(
-            onClick = { onRecoveryAction(RecoveryAction.DISMISS) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = MythenSpacing.minTouch),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
         ) {
-            Text(
-                text = strings.recoveryDismiss,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+            SecondaryTonalButton(
+                text = strings.recoveryInspect,
+                icon = Icons.Rounded.Refresh,
+                onClick = { onRecoveryAction(RecoveryAction.INSPECT_TARGET) },
+                modifier = Modifier.weight(1f),
+            )
+            SecondaryTonalButton(
+                text = strings.recoveryRetry,
+                icon = Icons.Rounded.Replay,
+                onClick = { onRecoveryAction(RecoveryAction.RETRY_FRESH_PREVIEW) },
+                modifier = Modifier.weight(1f),
             )
         }
+
+        QuietTextButton(
+            text = strings.recoveryDismiss,
+            onClick = { onRecoveryAction(RecoveryAction.DISMISS) },
+        )
     }
 }
-
-private data class OutcomeVisual(
-    val label: String,
-    val icon: ImageVector,
-    val accent: Color,
-    val container: Color,
-)
 
 // UI-04 modal overlay: explicit single-step consent review with masked args and no auto-approval.
 @Composable
@@ -957,7 +697,9 @@ fun ConsentPreviewSheet(
     onSimulateChangedArgs: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val semanticColors = MythenThemeDefaults.semanticColors
+    BackHandler(onBack = onCancel)
+    val semantic = MythenThemeDefaults.semanticColors
+    var showTestScenarios by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -969,13 +711,13 @@ fun ConsentPreviewSheet(
     ) {
         Surface(
             modifier = Modifier
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .padding(MythenSpacing.lg),
-            shape = RoundedCornerShape(MythenSpacing.cardRadius),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            shadowElevation = 4.dp,
-            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 2.dp,
+            shadowElevation = 6.dp,
         ) {
             Column(
                 modifier = Modifier
@@ -990,10 +732,10 @@ fun ConsentPreviewSheet(
                     horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.VerifiedUser,
+                        imageVector = Icons.Rounded.Shield,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                     Text(
                         text = strings.consentTitle,
@@ -1003,140 +745,138 @@ fun ConsentPreviewSheet(
                             .weight(1f)
                             .semantics { heading() },
                     )
-                    IconButton(
-                        onClick = onCancel,
-                        modifier = Modifier.sizeIn(
-                            minWidth = MythenSpacing.minTouch,
-                            minHeight = MythenSpacing.minTouch,
-                        ),
-                    ) {
+                    IconButton(onClick = onCancel) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = strings.close,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = semantic.subtleText,
                         )
                     }
                 }
 
                 StatusBanner(
-                    icon = Icons.Rounded.WarningAmber,
                     text = request.costNotice.ifBlank { strings.possibleCharge },
-                    accentColor = semanticColors.warning,
-                    containerColor = semanticColors.warningContainer,
+                    icon = Icons.Rounded.WarningAmber,
+                    tone = StatusTone.WARNING,
                 )
 
-                LabeledValueBlock(
+                SummaryRow(
                     label = strings.targetLabel,
                     value = "${request.host}\n${request.destination}\n${request.operation}",
                     monospace = true,
                 )
-                LabeledValueBlock(
+                SummaryRow(
                     label = strings.accountLabel,
                     value = request.account,
                     monospace = true,
                 )
-                LabeledValueBlock(
+                SummaryRow(
                     label = strings.effectLabel,
                     value = request.expectedEffect,
                 )
-                LabeledValueBlock(
+                SummaryRow(
                     label = strings.privilegeLabel,
                     value = request.privilege,
                 )
-                LabeledValueBlock(
-                    label = strings.costLabel,
-                    value = request.costNotice.ifBlank { strings.possibleCharge },
-                    highlightColor = semanticColors.warning,
+
+                CodeBlock(
+                    label = strings.argsLabel,
+                    text = request.maskedArguments,
+                    scrollableHorizontally = true,
                 )
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
-                ) {
-                    Text(
-                        text = strings.argsLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = semanticColors.subtleText,
-                    )
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(MythenSpacing.sm),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        Text(
-                            text = request.maskedArguments,
-                            style = MythenMonospaceStyle,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(MythenSpacing.md),
-                        )
-                    }
-                }
-
-                LabeledValueBlock(
+                SummaryRow(
                     label = strings.recoveryLabel,
                     value = request.recoveryHint,
                 )
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(MythenSpacing.xs))
 
-                PrimaryActionButton(
+                PrimaryButton(
                     text = strings.approveStep,
                     icon = Icons.Rounded.CheckCircle,
                     onClick = onApprove,
                 )
-                SecondaryActionButton(
-                    text = strings.decline,
-                    icon = Icons.Rounded.Cancel,
-                    borderColor = semanticColors.danger,
-                    contentColor = semanticColors.danger,
-                    onClick = onDecline,
-                )
-                SecondaryActionButton(
-                    text = strings.cancel,
-                    icon = Icons.Rounded.Close,
-                    onClick = onCancel,
-                )
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.xs + 2.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Science,
-                        contentDescription = null,
-                        tint = semanticColors.warning,
-                        modifier = Modifier.size(18.dp),
+                    SecondaryTonalButton(
+                        text = strings.decline,
+                        onClick = onDecline,
+                        containerColor = semantic.dangerContainer,
+                        contentColor = semantic.danger,
+                        modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = strings.practiceNotice,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = semanticColors.subtleText,
+                    SecondaryTonalButton(
+                        text = strings.cancel,
+                        onClick = onCancel,
+                        modifier = Modifier.weight(1f),
                     )
                 }
 
-                SecondaryActionButton(
-                    text = strings.simulateUnknown,
-                    icon = Icons.Rounded.WarningAmber,
-                    borderColor = semanticColors.warning,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    onClick = onSimulateUnknown,
-                )
-                SecondaryActionButton(
-                    text = strings.simulateChangedArgs,
-                    icon = Icons.Rounded.ErrorOutline,
-                    borderColor = semanticColors.warning,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    onClick = onSimulateChangedArgs,
-                )
+                HorizontalDivider(color = semantic.borderSubtle)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 40.dp)
+                        .clickable(role = Role.Button) { showTestScenarios = !showTestScenarios },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.xs + 2.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Science,
+                            contentDescription = null,
+                            tint = semantic.subtleText,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = if (strings.back == "Kembali") "Skenario uji" else "Test scenarios",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = semantic.subtleText,
+                        )
+                    }
+                    Icon(
+                        imageVector = if (showTestScenarios) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = semantic.subtleText,
+                    )
+                }
+
+                AnimatedVisibility(visible = showTestScenarios) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                        modifier = Modifier.padding(top = MythenSpacing.xs),
+                    ) {
+                        Text(
+                            text = strings.practiceNotice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = semantic.subtleText,
+                        )
+                        SecondaryTonalButton(
+                            text = strings.simulateUnknown,
+                            icon = Icons.Rounded.WarningAmber,
+                            onClick = onSimulateUnknown,
+                        )
+                        SecondaryTonalButton(
+                            text = strings.simulateChangedArgs,
+                            icon = Icons.Rounded.ErrorOutline,
+                            onClick = onSimulateChangedArgs,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-// UI-12: Settings, app lock, help/replay, free access, and read-only redacted event summary.
+// UI-12: Settings, app lock, help/replay, free access, and expandable redacted event log.
 @Composable
 fun SettingsHelpScreen(
     state: UiState,
@@ -1148,76 +888,37 @@ fun SettingsHelpScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val semanticColors = MythenThemeDefaults.semanticColors
+    val semantic = MythenThemeDefaults.semanticColors
+    var eventsExpanded by remember { mutableStateOf(false) }
 
-    ScreenContainer(modifier = modifier) {
-        ScreenTopBar(
-            title = strings.settingsTitle,
-            onBack = onBack,
-            backLabel = strings.back,
-        )
-
+    MythenScaffold(
+        modifier = modifier,
+        title = strings.settingsTitle,
+        onBack = onBack,
+        backLabel = strings.back,
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+    ) {
         // Language section
-        MythenCard {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Translate,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = strings.languageLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
-
-            SelectableOptionRow(
-                label = strings.systemDefault,
-                selected = state.locale == AppLocale.SYSTEM,
-                onClick = { onSelectLocale(AppLocale.SYSTEM) },
-            )
-            SelectableOptionRow(
-                label = "English",
-                selected = state.locale == AppLocale.EN,
-                onClick = { onSelectLocale(AppLocale.EN) },
-            )
-            SelectableOptionRow(
-                label = "Bahasa Indonesia",
-                selected = state.locale == AppLocale.ID,
-                onClick = { onSelectLocale(AppLocale.ID) },
+        SectionHeading(title = strings.languageLabel)
+        SurfaceCard(contentPadding = PaddingValues(MythenSpacing.md)) {
+            SegmentedChipRow(
+                options = listOf(
+                    SegmentedOption(AppLocale.SYSTEM, strings.systemDefault),
+                    SegmentedOption(AppLocale.EN, "EN"),
+                    SegmentedOption(AppLocale.ID, "ID"),
+                ),
+                selected = state.locale,
+                onSelect = onSelectLocale,
             )
         }
 
-        // App Lock section
-        MythenCard {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = strings.lockSettingLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
-
+        // App lock section
+        SectionHeading(title = strings.lockSettingLabel)
+        SurfaceCard(contentSpacing = MythenSpacing.md) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = MythenSpacing.minTouch)
+                    .heightIn(min = 44.dp)
                     .clickable(role = Role.Switch) { onSetLockEnabled(!state.lockEnabled) },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1234,155 +935,167 @@ fun SettingsHelpScreen(
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            SelectableOptionRow(
-                label = strings.timeoutImmediate,
-                selected = state.lockTimeout == LockTimeout.IMMEDIATE,
-                onClick = { onSelectLockTimeout(LockTimeout.IMMEDIATE) },
-            )
-            SelectableOptionRow(
-                label = strings.timeoutOneMin,
-                selected = state.lockTimeout == LockTimeout.ONE_MINUTE,
-                onClick = { onSelectLockTimeout(LockTimeout.ONE_MINUTE) },
-            )
-            SelectableOptionRow(
-                label = strings.timeoutFiveMin,
-                selected = state.lockTimeout == LockTimeout.FIVE_MINUTES,
-                onClick = { onSelectLockTimeout(LockTimeout.FIVE_MINUTES) },
-            )
-            SelectableOptionRow(
-                label = strings.timeoutOff,
-                selected = state.lockTimeout == LockTimeout.OFF,
-                onClick = { onSelectLockTimeout(LockTimeout.OFF) },
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (state.lockEnabled) 1f else 0.45f),
+                verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                ) {
+                    TimeoutOptionChip(
+                        label = strings.timeoutImmediate,
+                        selected = state.lockTimeout == LockTimeout.IMMEDIATE,
+                        enabled = state.lockEnabled,
+                        onClick = { onSelectLockTimeout(LockTimeout.IMMEDIATE) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TimeoutOptionChip(
+                        label = strings.timeoutOneMin,
+                        selected = state.lockTimeout == LockTimeout.ONE_MINUTE,
+                        enabled = state.lockEnabled,
+                        onClick = { onSelectLockTimeout(LockTimeout.ONE_MINUTE) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                ) {
+                    TimeoutOptionChip(
+                        label = strings.timeoutFiveMin,
+                        selected = state.lockTimeout == LockTimeout.FIVE_MINUTES,
+                        enabled = state.lockEnabled,
+                        onClick = { onSelectLockTimeout(LockTimeout.FIVE_MINUTES) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TimeoutOptionChip(
+                        label = strings.timeoutOff,
+                        selected = state.lockTimeout == LockTimeout.OFF,
+                        enabled = state.lockEnabled,
+                        onClick = { onSelectLockTimeout(LockTimeout.OFF) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
 
         // Help & replay section
-        MythenCard {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Replay,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = strings.helpSectionTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
+        SectionHeading(title = strings.helpSectionTitle)
+        SurfaceCard {
             Text(
                 text = strings.replayDescription,
                 style = MaterialTheme.typography.bodyMedium,
-                color = semanticColors.subtleText,
+                color = semantic.subtleText,
             )
-            PrimaryActionButton(
+            SecondaryTonalButton(
                 text = strings.replayTutorial,
                 icon = Icons.Rounded.Replay,
                 onClick = onReplayTutorial,
             )
         }
 
-        // Free access / offline donation note
-        MythenCard {
+        // Free access section
+        Spacer(modifier = Modifier.height(MythenSpacing.xs))
+        SurfaceCard {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.FavoriteBorder,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(20.dp),
                 )
-                Text(
-                    text = strings.freeAccessNote,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            Text(
-                text = strings.donationOfflineLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = semanticColors.subtleText,
-            )
-        }
-
-        // Read-only redacted event log summary
-        MythenCard {
-            Text(
-                text = "${strings.redactedEventsLabel}: ${state.redactedEvents.size}",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (state.redactedEvents.isNotEmpty()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(MythenSpacing.sm),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(MythenSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
-                    ) {
-                        state.redactedEvents.takeLast(12).forEach { event: RedactedEvent ->
-                            Text(
-                                text = "[${event.scope}] ${event.event}: ${event.reason}",
-                                style = MythenMonospaceStyle,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs)) {
+                    Text(
+                        text = strings.freeAccessNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = strings.donationOfflineLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantic.subtleText,
+                    )
                 }
             }
         }
 
-        SecondaryActionButton(
-            text = strings.back,
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            onClick = onBack,
-        )
+        // Compact expandable redacted event log
+        Spacer(modifier = Modifier.height(MythenSpacing.xs))
+        SurfaceCard(
+            contentPadding = PaddingValues(horizontal = MythenSpacing.lg, vertical = MythenSpacing.md),
+            contentSpacing = MythenSpacing.sm,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 40.dp)
+                    .clickable(role = Role.Button) { eventsExpanded = !eventsExpanded },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "${strings.redactedEventsLabel}: ${state.redactedEvents.size}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = semantic.subtleText,
+                )
+                Icon(
+                    imageVector = if (eventsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = semantic.subtleText,
+                )
+            }
+            AnimatedVisibility(visible = eventsExpanded && state.redactedEvents.isNotEmpty()) {
+                CodeBlock(
+                    text = state.redactedEvents.takeLast(12).joinToString("\n") { event: RedactedEvent ->
+                        "[${event.scope}] ${event.event}: ${event.reason}"
+                    },
+                    modifier = Modifier.padding(top = MythenSpacing.xs),
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun SelectableOptionRow(
+private fun TimeoutOptionChip(
     label: String,
     selected: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = MythenSpacing.minTouch)
-            .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
-            .padding(vertical = MythenSpacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+    val scheme = MaterialTheme.colorScheme
+    val semantic = MythenThemeDefaults.semanticColors
+    Surface(
+        modifier = modifier
+            .heightIn(min = 42.dp)
+            .clip(RoundedCornerShape(MythenSpacing.controlRadius))
+            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        shape = RoundedCornerShape(MythenSpacing.controlRadius),
+        color = if (selected) semantic.accentContainer else semantic.surfaceSubtle,
+        border = if (selected) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.45f)) else null,
     ) {
-        Icon(
-            imageVector = if (selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-            modifier = Modifier.size(22.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        Box(
+            modifier = Modifier.padding(horizontal = MythenSpacing.sm, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) scheme.primary else semantic.subtleText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }

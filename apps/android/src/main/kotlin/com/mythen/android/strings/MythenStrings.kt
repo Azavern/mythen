@@ -30,6 +30,10 @@ data class MythenStrings(
     val workspaceTitle: String,
     val emptyWorkspacePrompt: String,
     val addServer: String,
+    val showAllHosts: String,
+    val hideAllHosts: String,
+    val showHostAddress: String,
+    val hideHostAddress: String,
     val draftLabel: String,
     val draftHint: String,
     val openSettings: String,
@@ -107,6 +111,10 @@ private val EnglishStrings = MythenStrings(
     workspaceTitle = "Sessions",
     emptyWorkspacePrompt = "Connect your first server or try a practice session.",
     addServer = "Add server",
+    showAllHosts = "Show all host addresses",
+    hideAllHosts = "Hide all host addresses",
+    showHostAddress = "Show host address",
+    hideHostAddress = "Hide host address",
     draftLabel = "Draft note",
     draftHint = "Write a local draft to verify it survives lock, language change, and tutorial replay.",
     openSettings = "Settings",
@@ -156,7 +164,7 @@ private val EnglishStrings = MythenStrings(
     completedStepsLabel = "Completed steps",
     liveEffectsLabel = "Live effects",
     redactedEventsLabel = "Recorded events (redacted)",
-    noLiveNetworkBadge = "Offline mode: no network permissions",
+    noLiveNetworkBadge = "Practice uses sample data only",
     close = "Close"
 )
 
@@ -184,6 +192,10 @@ private val IndonesianStrings = MythenStrings(
     workspaceTitle = "Sesi",
     emptyWorkspacePrompt = "Hubungkan server pertama Anda atau coba sesi latihan.",
     addServer = "Tambah server",
+    showAllHosts = "Tampilkan semua alamat host",
+    hideAllHosts = "Sembunyikan semua alamat host",
+    showHostAddress = "Tampilkan alamat host",
+    hideHostAddress = "Sembunyikan alamat host",
     draftLabel = "Catatan draf",
     draftHint = "Tulis draf lokal untuk memastikan tetap aman saat kunci, ganti bahasa, dan ulangi panduan.",
     openSettings = "Pengaturan",
@@ -233,7 +245,7 @@ private val IndonesianStrings = MythenStrings(
     completedStepsLabel = "Langkah selesai",
     liveEffectsLabel = "Efek langsung",
     redactedEventsLabel = "Catatan kejadian (tersamarkan)",
-    noLiveNetworkBadge = "Mode offline: tanpa izin jaringan",
+    noLiveNetworkBadge = "Latihan hanya memakai data contoh",
     close = "Tutup"
 )
 

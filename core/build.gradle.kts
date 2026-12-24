@@ -15,6 +15,8 @@ java {
 }
 
 dependencies {
+    implementation(libs.jsch)
+    implementation(libs.bcprov)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
