@@ -1,5 +1,6 @@
 package com.mythen.android.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.rounded.ContentPasteOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HistoryToggleOff
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LinkOff
@@ -197,6 +200,8 @@ internal fun SessionSwitcherSection(
     onNewTerminal: ((SshProfile) -> Unit)? = null,
     onDisconnectSession: ((String) -> Unit)? = null,
     onRemoveSession: ((String) -> Unit)? = null,
+    collapsible: Boolean = false,
+    initiallyExpanded: Boolean = true,
 ) {
     var revealedProfileIds by rememberSaveable(
         stateSaver = listSaver(
@@ -204,6 +209,7 @@ internal fun SessionSwitcherSection(
             restore = { it.toSet() },
         ),
     ) { mutableStateOf(emptySet<String>()) }
+    var expanded by rememberSaveable(collapsible) { mutableStateOf(initiallyExpanded) }
     var showServerPicker by remember { mutableStateOf(false) }
     var disconnectTargetId by remember { mutableStateOf<String?>(null) }
 
@@ -257,78 +263,135 @@ internal fun SessionSwitcherSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
     ) {
-        SectionHeading(
-            title = labels.sessions,
-            trailing = if (allProfileIds.isNotEmpty()) {
-                {
-                    HostVisibilityToggleButton(
-                        visible = allHostsVisible,
-                        onToggle = {
-                            revealedProfileIds = if (allHostsVisible) emptySet() else allProfileIds
+        val semantic = MythenThemeDefaults.semanticColors
+        val headerContent = @Composable {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = MythenSpacing.sm, bottom = MythenSpacing.xs),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .let { base ->
+                            if (collapsible) {
+                                base
+                                    .clip(RoundedCornerShape(MythenSpacing.controlRadius))
+                                    .clickable(role = Role.Button) { expanded = !expanded }
+                                    .padding(vertical = 4.dp)
+                            } else {
+                                base
+                            }
                         },
-                        showLabel = labels.showAllHosts,
-                        hideLabel = labels.hideAllHosts,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                ) {
+                    Text(
+                        text = labels.sessions,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = semantic.subtleText,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (workspaceState.sessions.isNotEmpty() && (!expanded && collapsible)) {
+                        StatusPill(
+                            text = "${workspaceState.sessions.size}",
+                            icon = Icons.Rounded.Terminal,
+                            tone = StatusTone.ACCENT,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (allProfileIds.isNotEmpty() && (!collapsible || expanded)) {
+                        HostVisibilityToggleButton(
+                            visible = allHostsVisible,
+                            onToggle = {
+                                revealedProfileIds = if (allHostsVisible) emptySet() else allProfileIds
+                            },
+                            showLabel = labels.showAllHosts,
+                            hideLabel = labels.hideAllHosts,
+                        )
+                    }
+                    if (collapsible) {
+                        IconButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = if (expanded) labels.collapseSessions else labels.expandSessions,
+                                tint = semantic.subtleText,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        headerContent()
+
+        AnimatedVisibility(visible = !collapsible || expanded) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+            ) {
+                if (connectedProfiles.isNotEmpty() && onNewTerminal != null) {
+                    SecondaryTonalButton(
+                        text = labels.newTerminal,
+                        icon = Icons.Rounded.Add,
+                        onClick = {
+                            if (connectedProfiles.size == 1) {
+                                onNewTerminal(connectedProfiles.first())
+                            } else {
+                                showServerPicker = true
+                            }
+                        },
                     )
                 }
-            } else {
-                null
-            },
-        )
 
-        if (connectedProfiles.isNotEmpty() && onNewTerminal != null) {
-            SecondaryTonalButton(
-                text = labels.newTerminal,
-                icon = Icons.Rounded.Add,
-                onClick = {
-                    if (connectedProfiles.size == 1) {
-                        onNewTerminal(connectedProfiles.first())
-                    } else {
-                        showServerPicker = true
+                SegmentedChipRow(
+                    options = layoutOptions,
+                    selected = workspaceState.layout,
+                    onSelect = onSelectLayout,
+                )
+
+                if (workspaceState.sessions.isEmpty()) {
+                    EmptySessionsCard(labels = labels)
+                } else {
+                    when (workspaceState.layout) {
+                        SessionLayout.GROUPED_PANEL -> GroupedPanelSessions(
+                            sessions = workspaceState.sessions,
+                            selectedSessionId = workspaceState.selectedSessionId,
+                            revealedProfileIds = revealedProfileIds,
+                            labels = labels,
+                            onToggleProfileVisibility = toggleProfileVisibility,
+                            onSelectSession = onSelectSession,
+                            onRequestDisconnect = onRequestDisconnect,
+                            onRemoveSession = onRemoveSession,
+                        )
+                        SessionLayout.QUICK_TABS -> QuickTabsSessions(
+                            sessions = workspaceState.sessions,
+                            selectedSessionId = workspaceState.selectedSessionId,
+                            revealedProfileIds = revealedProfileIds,
+                            labels = labels,
+                            onToggleProfileVisibility = toggleProfileVisibility,
+                            onSelectSession = onSelectSession,
+                            onRequestDisconnect = onRequestDisconnect,
+                            onRemoveSession = onRemoveSession,
+                        )
+                        SessionLayout.PERSISTENT_LIST -> PersistentListSessions(
+                            sessions = workspaceState.sessions,
+                            selectedSessionId = workspaceState.selectedSessionId,
+                            revealedProfileIds = revealedProfileIds,
+                            labels = labels,
+                            onToggleProfileVisibility = toggleProfileVisibility,
+                            onSelectSession = onSelectSession,
+                            onRequestDisconnect = onRequestDisconnect,
+                            onRemoveSession = onRemoveSession,
+                        )
                     }
-                },
-            )
-        }
-
-        SegmentedChipRow(
-            options = layoutOptions,
-            selected = workspaceState.layout,
-            onSelect = onSelectLayout,
-        )
-
-        if (workspaceState.sessions.isEmpty()) {
-            EmptySessionsCard(labels = labels)
-        } else {
-            when (workspaceState.layout) {
-                SessionLayout.GROUPED_PANEL -> GroupedPanelSessions(
-                    sessions = workspaceState.sessions,
-                    selectedSessionId = workspaceState.selectedSessionId,
-                    revealedProfileIds = revealedProfileIds,
-                    labels = labels,
-                    onToggleProfileVisibility = toggleProfileVisibility,
-                    onSelectSession = onSelectSession,
-                    onRequestDisconnect = onRequestDisconnect,
-                    onRemoveSession = onRemoveSession,
-                )
-                SessionLayout.QUICK_TABS -> QuickTabsSessions(
-                    sessions = workspaceState.sessions,
-                    selectedSessionId = workspaceState.selectedSessionId,
-                    revealedProfileIds = revealedProfileIds,
-                    labels = labels,
-                    onToggleProfileVisibility = toggleProfileVisibility,
-                    onSelectSession = onSelectSession,
-                    onRequestDisconnect = onRequestDisconnect,
-                    onRemoveSession = onRemoveSession,
-                )
-                SessionLayout.PERSISTENT_LIST -> PersistentListSessions(
-                    sessions = workspaceState.sessions,
-                    selectedSessionId = workspaceState.selectedSessionId,
-                    revealedProfileIds = revealedProfileIds,
-                    labels = labels,
-                    onToggleProfileVisibility = toggleProfileVisibility,
-                    onSelectSession = onSelectSession,
-                    onRequestDisconnect = onRequestDisconnect,
-                    onRemoveSession = onRemoveSession,
-                )
+                }
             }
         }
     }

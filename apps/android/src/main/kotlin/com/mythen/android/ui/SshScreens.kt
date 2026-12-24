@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
@@ -1815,6 +1816,7 @@ private fun ConnectedHostSection(
     val id = view.profile.id
     val expiresAt = view.pendingInspectionExpiresAtMs
     var nowMs by remember(expiresAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    var showInspectInfo by remember(id) { mutableStateOf(false) }
 
     LaunchedEffect(expiresAt) {
         if (expiresAt != null) {
@@ -1873,26 +1875,32 @@ private fun ConnectedHostSection(
                     .weight(1f)
                     .semantics { heading() },
             )
-            if (pendingActive) {
-                StatusPill(
-                    text = "${remainingSec}s",
-                    icon = Icons.Rounded.Schedule,
-                    tone = StatusTone.WARNING,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+            ) {
+                if (pendingActive) {
+                    StatusPill(
+                        text = "${remainingSec}s",
+                        icon = Icons.Rounded.Schedule,
+                        tone = StatusTone.WARNING,
+                    )
+                }
+                IconButton(
+                    onClick = { showInspectInfo = true },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = labels.inspectInfo,
+                        tint = semantic.subtleText,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
 
         if (pendingActive) {
-            StatusBanner(
-                text = labels.inspectLimit,
-                icon = Icons.Rounded.WarningAmber,
-                tone = StatusTone.WARNING,
-            )
-            Text(
-                text = labels.inspectNote,
-                style = MaterialTheme.typography.bodyMedium,
-                color = semantic.subtleText,
-            )
             PrimaryButton(
                 text = labels.approveInspect,
                 icon = Icons.Rounded.CheckCircle,
@@ -1911,17 +1919,47 @@ private fun ConnectedHostSection(
                     politeLiveRegion = true,
                 )
             }
-            Text(
-                text = labels.inspectNote,
-                style = MaterialTheme.typography.bodyMedium,
-                color = semantic.subtleText,
-            )
             PrimaryButton(
                 text = labels.inspectPreviewButton,
                 icon = Icons.Rounded.VerifiedUser,
                 onClick = { actions.requestInspectionPreview(id) },
             )
         }
+    }
+
+    if (showInspectInfo) {
+        AlertDialog(
+            onDismissRequest = { showInspectInfo = false },
+            title = {
+                Text(
+                    text = labels.inspectPreviewButton,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.semantics { heading() },
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(MythenSpacing.md)) {
+                    Text(
+                        text = labels.inspectNote,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = labels.inspectLimit,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantic.subtleText,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showInspectInfo = false }) {
+                    Text(
+                        text = labels.close,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            },
+        )
     }
 
     // Structured HostReport card

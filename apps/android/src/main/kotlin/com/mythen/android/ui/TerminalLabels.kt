@@ -11,6 +11,8 @@ internal class TerminalLabels(private val id: Boolean) {
     val back = t("Back", "Kembali")
     val switchSession = t("Switch session", "Ganti sesi")
     val sessions = t("Active sessions", "Sesi aktif")
+    val expandSessions = t("Expand active sessions", "Bentangkan sesi aktif")
+    val collapseSessions = t("Collapse active sessions", "Ciutkan sesi aktif")
     val noSessions = t("No terminal sessions open yet.", "Belum ada sesi terminal yang terbuka.")
     val chooseServerForTerminal = t("Open new terminal on", "Buka terminal baru di")
 

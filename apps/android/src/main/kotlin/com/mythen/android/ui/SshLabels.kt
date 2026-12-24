@@ -115,6 +115,8 @@ internal class SshLabels(private val id: Boolean) {
     val removeNote = t("This disconnects the profile and removes its local key. First ensure you have another way in. To revoke access on the server, remove the public key and close old sessions there.",
         "Koneksi profil akan diputus dan kunci lokalnya dihapus. Pastikan ada jalur masuk lain. Untuk mencabut akses di server, hapus kunci publik dan tutup sesi lama di sana.")
     val inspect = t("Review server check", "Tinjau pemeriksaan server")
+    val inspectInfo = t("About server check", "Info pemeriksaan server")
+    val close = t("Close", "Tutup")
     val confirm = t("Approve this step", "Setujui langkah ini")
     val inspectNote = t("Read the OS, version, architecture and account through the current SSH shell. Check SFTP availability. No administrator rights, file transfer or installation requested.",
         "Baca sistem operasi, versi, arsitektur, dan akun melalui shell SSH saat ini. Periksa ketersediaan SFTP. Tidak ada permintaan hak admin, transfer berkas, atau instalasi.")

@@ -417,6 +417,7 @@ class MainActivity : ComponentActivity() {
                                                 showTerminal = true
                                             },
                                             connectedProfiles = connectedProfiles,
+                                            collapsible = true,
                                             onNewTerminal = openNewTerminal,
                                             onDisconnectSession = { sessionId ->
                                                 terminalController.disconnectSession(sessionId)
