@@ -305,6 +305,7 @@ class AndroidSshController(
     private var storageUnavailable = false
     private var globalProblem: SshProblem? = null
     @Volatile private var destroyed = false
+    @Volatile var onProfileDisconnected: ((String) -> Unit)? = null
 
     init {
         val snapshot = synchronized(lock) {
@@ -324,6 +325,13 @@ class AndroidSshController(
             snapshotLocked()
         }
         emit(snapshot)
+    }
+
+    fun activeConnection(profileId: String): SshConnection? {
+        if (destroyed || isLocked()) return null
+        return synchronized(lock) {
+            connections[profileId]?.takeIf { it.active }
+        }
     }
 
     override fun selectProfile(id: String) {
@@ -457,6 +465,7 @@ class AndroidSshController(
             snapshotLocked()
         }
         emit(snapshot)
+        notifyProfileDisconnected(id)
         runCleanupOffMain {
             cancelCleanup?.invoke()
             activeConn?.close()
@@ -852,6 +861,7 @@ class AndroidSshController(
             snapshotLocked()
         }
         emit(snapshot)
+        notifyProfileDisconnected(id)
         runCleanupOffMain {
             cancelCleanup?.invoke()
             activeConn?.close()
@@ -904,6 +914,7 @@ class AndroidSshController(
     override fun approveInspection(id: String) {
         if (destroyed || isLocked()) return
         var activeTarget: SshConnection? = null
+        var droppedBeforeInspect = false
         val start = synchronized(lock) {
             val view = views[id] ?: return
             val expiresAt = view.pendingInspectionExpiresAtMs ?: return
@@ -916,7 +927,9 @@ class AndroidSshController(
             }
             val activeConn = connections[id]
             if (view.busy || view.state != ProfileConnectionState.CONNECTED || activeConn == null || !activeConn.active) {
-                connections.remove(id)
+                if (connections.remove(id) != null) {
+                    droppedBeforeInspect = true
+                }
                 views[id] = view.copy(
                     state = idleStateLocked(view, view.observedPin),
                     busy = false,
@@ -934,6 +947,9 @@ class AndroidSshController(
             snapshotLocked()
         }
         emit(start)
+        if (droppedBeforeInspect) {
+            notifyProfileDisconnected(id)
+        }
         val conn = activeTarget ?: return
 
         runOnWorker {
@@ -974,6 +990,7 @@ class AndroidSshController(
                 snapshotLocked()
             }
             if (deadConn != null) {
+                notifyProfileDisconnected(id)
                 runCleanupOffMain { deadConn?.close() }
             }
             if (after != null) emit(after)
@@ -1036,11 +1053,13 @@ class AndroidSshController(
     fun onDestroy() {
         destroyed = true
         onLockOrBackground()
-        val liveConnections = synchronized(lock) {
+        val (disconnectedIds, liveConnections) = synchronized(lock) {
+            val ids = connections.keys.toList()
             val copy = connections.values.toList()
             connections.clear()
-            copy
+            ids to copy
         }
+        disconnectedIds.forEach { notifyProfileDisconnected(it) }
         executor.shutdownNow()
         if (liveConnections.isNotEmpty()) {
             Thread({
@@ -1078,6 +1097,9 @@ class AndroidSshController(
             snapshotLocked()
         }
         emit(start)
+        if (previousConn != null) {
+            notifyProfileDisconnected(id)
+        }
 
         runOnWorker {
             previousConn?.close()
@@ -1216,6 +1238,17 @@ class AndroidSshController(
                 if (!destroyed) {
                     onStateChanged(snapshot)
                 }
+            }
+        }
+    }
+
+    private fun notifyProfileDisconnected(profileId: String) {
+        val callback = onProfileDisconnected ?: return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            callback(profileId)
+        } else {
+            mainHandler.post {
+                onProfileDisconnected?.invoke(profileId)
             }
         }
     }

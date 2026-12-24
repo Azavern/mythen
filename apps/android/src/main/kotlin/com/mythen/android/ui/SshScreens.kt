@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
@@ -151,6 +152,7 @@ internal fun SshScreens(
     actions: SshActions,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTerminal: ((com.mythen.core.ssh.SshProfile) -> Unit)? = null,
 ) {
     val labels = remember(isIndonesian) { SshLabels(isIndonesian) }
     val selected = state.profiles.firstOrNull { it.profile.id == state.selectedProfileId }
@@ -160,6 +162,7 @@ internal fun SshScreens(
             view = selected,
             labels = labels,
             actions = actions,
+            onOpenTerminal = onOpenTerminal,
             modifier = modifier,
         )
         state.showAddForm -> AddProfileScreen(
@@ -623,6 +626,7 @@ private fun ProfileDetailsScreen(
     view: ProfileView,
     labels: SshLabels,
     actions: SshActions,
+    onOpenTerminal: ((com.mythen.core.ssh.SshProfile) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
@@ -710,7 +714,12 @@ private fun ProfileDetailsScreen(
             key(view.profile.id, view.profile.pin, view.observedPin, view.state) {
                 when {
                     view.needsVerification() -> VerifyHostSection(view, labels, actions)
-                    view.state == ProfileConnectionState.CONNECTED -> ConnectedHostSection(view, labels, actions)
+                    view.state == ProfileConnectionState.CONNECTED -> ConnectedHostSection(
+                        view = view,
+                        labels = labels,
+                        actions = actions,
+                        onOpenTerminal = onOpenTerminal,
+                    )
                     else -> SignInSection(view, labels, actions)
                 }
             }
@@ -1384,6 +1393,7 @@ private fun ConnectedHostSection(
     view: ProfileView,
     labels: SshLabels,
     actions: SshActions,
+    onOpenTerminal: ((com.mythen.core.ssh.SshProfile) -> Unit)? = null,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
     val id = view.profile.id
@@ -1415,6 +1425,13 @@ private fun ConnectedHostSection(
             text = view.profile.target.destination(),
             scrollableHorizontally = true,
         )
+        if (onOpenTerminal != null) {
+            PrimaryButton(
+                text = if (labels.back == "Kembali") "Buka terminal" else "Open terminal",
+                icon = Icons.Rounded.Terminal,
+                onClick = { onOpenTerminal(view.profile) },
+            )
+        }
         SecondaryTonalButton(
             text = labels.disconnectButton,
             icon = Icons.Rounded.LinkOff,

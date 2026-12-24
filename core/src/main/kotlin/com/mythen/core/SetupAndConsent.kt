@@ -289,6 +289,7 @@ data class UiState(
     val liveSetupEffectCount: Int,
     val donationUrlReachable: Boolean,
     val redactedEvents: List<RedactedEvent>,
+    val sessionLayout: SessionLayout = SessionLayout.GROUPED_PANEL,
 )
 
 class MythenController(
@@ -830,6 +831,21 @@ class MythenController(
         emit(next.copy(redactedEvents = events))
     }
 
+    fun setSessionLayout(layout: SessionLayout) {
+        if (rejectIfLocked("set_session_layout")) return
+
+        val next = state.copy(sessionLayout = layout)
+        val persistedOk = persist(next)
+        val events = appendEvent(
+            events = state.redactedEvents,
+            event = "session_layout_changed",
+            scope = "settings",
+            reason = if (persistedOk) layout.name.lowercase() else "persist_failed",
+            effectCount = 0,
+        )
+        emit(next.copy(redactedEvents = events))
+    }
+
     fun setLockConfig(enabled: Boolean, timeout: LockTimeout) {
         if (rejectIfLocked("set_lock_config")) return
 
@@ -877,6 +893,9 @@ class MythenController(
         val timeout = LockTimeout.entries
             .firstOrNull { it.name.equals(loaded.lockTimeout, ignoreCase = true) }
             ?: LockTimeout.ONE_MINUTE
+        val sessionLayout = SessionLayout.entries
+            .firstOrNull { it.name.equals(loaded.sessionLayout.trim(), ignoreCase = true) }
+            ?: SessionLayout.GROUPED_PANEL
         val targetRoute = if (loaded.tutorialCompletedOrDismissed) {
             LaunchRoute.WORKSPACE
         } else {
@@ -896,6 +915,7 @@ class MythenController(
                 lockEnabled = loaded.lockEnabled,
                 lockTimeout = timeout,
                 locale = locale,
+                sessionLayout = sessionLayout,
                 route = targetRoute,
                 tutorialDismissed = loaded.tutorialCompletedOrDismissed,
                 inReplay = false,
@@ -919,6 +939,7 @@ class MythenController(
                 lockEnabled = target.lockEnabled,
                 lockTimeout = target.lockTimeout.name,
                 completedSetupSteps = target.liveSession.completedSetupSteps.toList(),
+                sessionLayout = target.sessionLayout.name,
             ),
         )
     }

@@ -250,9 +250,18 @@ sealed interface SshAuth : Closeable {
     }
 }
 
+interface TerminalChannel : Closeable {
+    val active: Boolean
+    fun write(bytes: ByteArray)
+    fun resize(cols: Int, rows: Int)
+    fun read(buffer: ByteArray): Int
+}
+
 interface SshConnection : Closeable {
     val active: Boolean
     fun inspect(): HostReport
+    fun openTerminal(cols: Int = 80, rows: Int = 24): TerminalChannel =
+        throw SshFailure(SshProblem.UNSUPPORTED)
 }
 
 interface SshTransport {

@@ -1,0 +1,444 @@
+package com.mythen.core.terminal
+
+import com.mythen.core.ConsentRequest
+import com.mythen.core.MythenController
+import com.mythen.core.PersistedAppState
+import com.mythen.core.ProtectedStorage
+import com.mythen.core.SessionLayout
+import com.mythen.core.StorageReadResult
+import com.mythen.core.VersionedAppStore
+import com.mythen.core.ssh.HostReport
+import com.mythen.core.ssh.SshConnection
+import com.mythen.core.ssh.SshFailure
+import com.mythen.core.ssh.SshProblem
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class TerminalContractTest {
+    private class FakeProtectedStorage : ProtectedStorage {
+        var primary: ByteArray? = null
+        var backup: ByteArray? = null
+
+        override fun read(): StorageReadResult =
+            primary?.let { StorageReadResult.Ok(it.copyOf()) } ?: StorageReadResult.Missing
+
+        override fun writeAtomic(bytes: ByteArray): Boolean {
+            primary = bytes.copyOf()
+            return true
+        }
+
+        override fun readBackup(): StorageReadResult =
+            backup?.let { StorageReadResult.Ok(it.copyOf()) } ?: StorageReadResult.Missing
+
+        override fun writeBackup(bytes: ByteArray): Boolean {
+            backup = bytes.copyOf()
+            return true
+        }
+    }
+
+    private fun fixtureFile(name: String): File {
+        val candidates = listOf(
+            File("../tests/fixtures/$name"),
+            File("tests/fixtures/$name"),
+        )
+        return candidates.firstOrNull { it.isFile }
+            ?: error("Could not locate fixture $name from ${File(".").absolutePath}")
+    }
+
+    private fun identity(
+        sessionId: String,
+        profileId: String,
+        hostLabel: String,
+        taskLabel: String,
+        destination: String = "$profileId.example.invalid",
+        account: String = "ops",
+    ) = TerminalSessionIdentity(
+        sessionId = sessionId,
+        profileId = profileId,
+        hostLabel = hostLabel,
+        destination = destination,
+        account = account,
+        taskLabel = taskLabel,
+        remoteId = "run-$sessionId",
+    )
+
+    @Test
+    fun switchDuringPasteFixtureMatchesExpectedAcrossAllLayouts() {
+        val json = Json { ignoreUnknownKeys = true }
+        val root = json.parseToJsonElement(fixtureFile("switch_during_paste.json").readText()).jsonObject
+        val sessionsJson = root["sessions"]!!.jsonArray
+        val initialSelected = root["selected"]!!.jsonPrimitive.content
+        val steps = root["steps"]!!.jsonArray
+        val expected = root["expected"]!!.jsonObject
+
+        for (layout in SessionLayout.entries) {
+            val manager = TerminalWorkspaceManager()
+            manager.setLayout(layout)
+
+            for (item in sessionsJson) {
+                val obj = item.jsonObject
+                val id = obj["id"]!!.jsonPrimitive.content
+                val host = obj["host"]!!.jsonPrimitive.content
+                val address = obj["address"]!!.jsonPrimitive.content
+                val account = obj["account"]!!.jsonPrimitive.content
+                val remoteId = obj["remoteId"]!!.jsonPrimitive.content
+                val hostEpoch = obj["hostEpoch"]!!.jsonPrimitive.int
+                val controllerEpoch = obj["controllerEpoch"]!!.jsonPrimitive.int
+                val mode = obj["mode"]!!.jsonPrimitive.content
+                val label = obj["label"]!!.jsonPrimitive.content
+                val draft = obj["draft"]!!.jsonPrimitive.content
+
+                manager.openSession(
+                    identity = TerminalSessionIdentity(
+                        sessionId = id,
+                        profileId = "profile-$host",
+                        hostLabel = host,
+                        destination = address,
+                        account = account,
+                        taskLabel = label,
+                        remoteId = remoteId,
+                        hostEpoch = hostEpoch,
+                        controllerEpoch = controllerEpoch,
+                        mode = mode,
+                    ),
+                    initialDraft = draft,
+                    select = false,
+                )
+                manager.markActive(id)
+            }
+
+            manager.selectSession(initialSelected)
+
+            for (stepEl in steps) {
+                val step: JsonObject = stepEl.jsonObject
+                when (val op = step["op"]!!.jsonPrimitive.content) {
+                    "send" -> {
+                        val current = manager.snapshot().selectedSessionId!!
+                        val res = manager.queueAndSendInput(
+                            sessionId = current,
+                            text = step["text"]!!.jsonPrimitive.content,
+                            entryId = step["id"]!!.jsonPrimitive.content,
+                        )
+                        assertTrue("Expected Accepted for send in layout $layout", res is SendResult.Accepted)
+                    }
+                    "preview" -> {
+                        val current = manager.snapshot().selectedSessionId!!
+                        manager.requestPastePreview(current, step["text"]!!.jsonPrimitive.content)
+                    }
+                    "request" -> {
+                        manager.recordAlert(
+                            sessionId = step["session"]!!.jsonPrimitive.content,
+                            alertId = step["id"]!!.jsonPrimitive.content,
+                        )
+                    }
+                    "rotate" -> {
+                        manager.rotate("landscape")
+                    }
+                    "cancel" -> {
+                        manager.cancelPaste()
+                    }
+                    else -> fail("Unsupported fixture op: $op")
+                }
+            }
+
+            val finalState = manager.snapshot()
+            assertEquals("layout=$layout", layout, finalState.layout)
+            assertEquals("layout=$layout", expected["selected"]!!.jsonPrimitive.content, finalState.selectedSessionId)
+            assertEquals("layout=$layout", expected["focus"]!!.jsonPrimitive.content, finalState.focusedSessionId)
+            assertNull("layout=$layout preview should be null", finalState.pendingPaste)
+
+            val expectedDrafts = expected["drafts"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+            val actualDrafts = finalState.sessions.associate { it.identity.sessionId to it.draft }
+            assertEquals("layout=$layout", expectedDrafts, actualDrafts)
+
+            val expectedPending = expected["pending"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
+            val actualPending = finalState.sessions
+                .filter { it.pendingAlertId != null }
+                .associate { it.identity.sessionId to it.pendingAlertId!! }
+            assertEquals("layout=$layout", expectedPending, actualPending)
+
+            val expectedJournal = expected["journal"]!!.jsonArray.map { entry ->
+                val obj = entry.jsonObject
+                TerminalJournalEntry(
+                    sessionId = obj["session"]!!.jsonPrimitive.content,
+                    id = obj["id"]!!.jsonPrimitive.content,
+                    kind = obj["kind"]!!.jsonPrimitive.content,
+                    text = obj["text"]!!.jsonPrimitive.content,
+                )
+            }
+            assertEquals("layout=$layout", expectedJournal, finalState.journal)
+        }
+    }
+
+    @Test
+    fun duplicateLabelsAndSameHostTerminalsRemainStrictlyIsolated() {
+        val manager = TerminalWorkspaceManager()
+        val hostABuild1 = identity("A1", "prof-a", "Host A", "Build", destination = "a.example.invalid")
+        val hostABuild2 = identity("A2", "prof-a", "Host A", "Build", destination = "a.example.invalid")
+        val hostBBuild = identity("B1", "prof-b", "Host B", "Build", destination = "b.example.invalid")
+
+        manager.openSession(hostABuild1, initialDraft = "draft-a1")
+        manager.openSession(hostABuild2, initialDraft = "draft-a2")
+        manager.openSession(hostBBuild, initialDraft = "draft-b1")
+        manager.markActive("A1")
+        manager.markActive("A2")
+        manager.markActive("B1")
+
+        manager.appendOutput("A1", "alpha-one\n")
+        manager.appendOutput("A2", "alpha-two\n")
+        manager.appendOutput("B1", "bravo-one\n")
+        manager.updateDraft("A1", "edited-a1")
+        manager.recordAlert("A2", "alert-a2")
+
+        val state = manager.snapshot()
+        val sA1 = state.sessions.first { it.identity.sessionId == "A1" }
+        val sA2 = state.sessions.first { it.identity.sessionId == "A2" }
+        val sB1 = state.sessions.first { it.identity.sessionId == "B1" }
+
+        assertEquals("Build", sA1.identity.taskLabel)
+        assertEquals("Build", sA2.identity.taskLabel)
+        assertEquals("Build", sB1.identity.taskLabel)
+
+        assertEquals("alpha-one\n", sA1.buffer.text)
+        assertEquals("alpha-two\n", sA2.buffer.text)
+        assertEquals("bravo-one\n", sB1.buffer.text)
+
+        assertEquals("edited-a1", sA1.draft)
+        assertEquals("draft-a2", sA2.draft)
+        assertEquals("draft-b1", sB1.draft)
+
+        assertEquals("B1", state.selectedSessionId)
+        assertEquals("alert-a2", sA2.pendingAlertId)
+        assertNull(sA1.pendingAlertId)
+        assertNull(sB1.pendingAlertId)
+
+        val affected = manager.markProfileDisconnected("prof-a")
+        assertEquals(setOf("A1", "A2"), affected.toSet())
+        val afterDisconnect = manager.snapshot()
+        assertEquals(TerminalStatus.DISCONNECTED, afterDisconnect.sessions.first { it.identity.sessionId == "A1" }.status)
+        assertEquals(TerminalStatus.DISCONNECTED, afterDisconnect.sessions.first { it.identity.sessionId == "A2" }.status)
+        assertEquals(TerminalStatus.ACTIVE, afterDisconnect.sessions.first { it.identity.sessionId == "B1" }.status)
+    }
+
+    @Test
+    fun outputFloodOnHostATruncatesWithoutAffectingHostB() {
+        val maxBytes = 131_072
+        val manager = TerminalWorkspaceManager(maxBytesPerSession = maxBytes, maxLinesPerSession = 1_500)
+        manager.openSession(identity("A1", "prof-a", "Host A", "Logs"))
+        manager.openSession(identity("B1", "prof-b", "Host B", "Shell"))
+        manager.markActive("A1")
+        manager.markActive("B1")
+
+        manager.appendOutput("B1", "clean-host-b-line\n")
+
+        val line = "A".repeat(120) + "\n"
+        repeat(4_500) {
+            manager.appendOutput("A1", line)
+        }
+        // Total fed: 4500 * 121 = 544,500 bytes (> 512 KiB).
+
+        val state = manager.snapshot()
+        val sA1 = state.sessions.first { it.identity.sessionId == "A1" }
+        val sB1 = state.sessions.first { it.identity.sessionId == "B1" }
+
+        assertTrue(sA1.buffer.truncated)
+        assertTrue(sA1.buffer.droppedBytes > 0L)
+        assertTrue(sA1.buffer.droppedLines > 0L)
+        assertTrue(sA1.buffer.text.toByteArray(Charsets.UTF_8).size <= maxBytes)
+
+        assertFalse(sB1.buffer.truncated)
+        assertEquals(0L, sB1.buffer.droppedBytes)
+        assertEquals(0L, sB1.buffer.droppedLines)
+        assertEquals("clean-host-b-line\n", sB1.buffer.text)
+    }
+
+    @Test
+    fun sanitizeTerminalOutputStripsUntrustedOscDcsCsiAndControlSequences() {
+        val osc52Bel = "\u001B]52;c;c2VjcmV0\u0007"
+        val osc52St = "\u001B]52;p;?\u001B\\"
+        val osc8Bel = "\u001B]8;;https://evil.example/click\u0007Safe Label\u001B]8;;\u0007"
+        val osc8St = "\u001B]8;id=42;https://phish.example/x\u001B\\Docs\u001B]8;;\u001B\\"
+        val csi = "\u001B[31;1mred\u001B[0m"
+        val dcs = "\u001BP+q544e\u001B\\"
+        val apc = "\u001B_payload\u001B\\"
+        val raw = "start\r\n" +
+            osc52Bel + osc52St +
+            osc8Bel + " " + osc8St + "\n" +
+            csi + "\t" + dcs + apc +
+            "bare\rreturn\u0000\u0008end"
+
+        val result = sanitizeTerminalOutput(raw)
+        assertEquals(2, result.strippedClipboardRequests)
+        assertEquals(2, result.strippedLinks)
+        assertTrue(result.strippedControlSequences >= 7)
+
+        assertFalse(result.text.contains("evil.example"))
+        assertFalse(result.text.contains("phish.example"))
+        assertFalse(result.text.contains("c2VjcmV0"))
+        assertFalse(result.text.contains('\u001B'))
+        assertFalse(result.text.contains('\u0007'))
+        assertFalse(result.text.contains('\r'))
+        assertEquals("start\nSafe Label Docs\nred\tbarereturnend", result.text)
+    }
+
+    @Test
+    fun specialKeysAndEncodeCtrlCharProduceStandardAnsiBytes() {
+        assertArrayEquals(byteArrayOf(0x09), SpecialKey.TAB.toBytes())
+        assertArrayEquals(byteArrayOf(0x03), SpecialKey.CTRL_C.toBytes())
+        assertArrayEquals(byteArrayOf(0x04), SpecialKey.CTRL_D.toBytes())
+        assertArrayEquals(byteArrayOf(0x1A), SpecialKey.CTRL_Z.toBytes())
+        assertArrayEquals(byteArrayOf(0x0C), SpecialKey.CTRL_L.toBytes())
+        assertArrayEquals(byteArrayOf(0x1B), SpecialKey.ESC.toBytes())
+        assertArrayEquals(byteArrayOf(0x1B, '['.code.toByte(), 'A'.code.toByte()), SpecialKey.UP.toBytes())
+        assertArrayEquals(byteArrayOf(0x1B, '['.code.toByte(), 'B'.code.toByte()), SpecialKey.DOWN.toBytes())
+        assertArrayEquals(byteArrayOf(0x1B, '['.code.toByte(), 'C'.code.toByte()), SpecialKey.RIGHT.toBytes())
+        assertArrayEquals(byteArrayOf(0x1B, '['.code.toByte(), 'D'.code.toByte()), SpecialKey.LEFT.toBytes())
+        assertArrayEquals(byteArrayOf(0x1B, '['.code.toByte(), 'H'.code.toByte()), SpecialKey.HOME.toBytes())
+        assertArrayEquals(byteArrayOf(0x1B, '['.code.toByte(), 'F'.code.toByte()), SpecialKey.END.toBytes())
+        assertArrayEquals(byteArrayOf('\r'.code.toByte()), SpecialKey.ENTER.toBytes())
+
+        assertArrayEquals(byteArrayOf(0x01), encodeCtrlChar('a'))
+        assertArrayEquals(byteArrayOf(0x03), encodeCtrlChar('C'))
+        assertArrayEquals(byteArrayOf(0x1A), encodeCtrlChar('z'))
+        assertArrayEquals(byteArrayOf(0x1B), encodeCtrlChar('['))
+        assertArrayEquals(byteArrayOf(0x1C), encodeCtrlChar('\\'))
+        assertArrayEquals(byteArrayOf(0x1D), encodeCtrlChar(']'))
+        assertArrayEquals(byteArrayOf(0x1E), encodeCtrlChar('^'))
+        assertArrayEquals(byteArrayOf(0x1F), encodeCtrlChar('_'))
+        assertNull(encodeCtrlChar('1'))
+        assertNull(encodeCtrlChar(' '))
+    }
+
+    @Test
+    fun resizeBackpressureFrozenPasteAndReadOnlyRules() {
+        val manager = TerminalWorkspaceManager(maxQueuedBytesPerSession = 100)
+        manager.openSession(identity("A1", "prof-a", "Host A", "One"))
+        manager.openSession(identity("B1", "prof-b", "Host B", "Two"))
+        manager.markActive("A1")
+        manager.markActive("B1")
+
+        // Resize coalescing and clamping.
+        assertNull(manager.queueResize("missing", 100, 40))
+        assertNull(manager.queueResize("B1", 80, 24))
+        assertEquals(TerminalSize(500, 200), manager.queueResize("B1", 999, 999))
+        assertNull(manager.queueResize("B1", 999, 999))
+        assertEquals(TerminalSize(20, 5), manager.queueResize("B1", 1, 1))
+
+        // Backpressure and flush recovery.
+        manager.enqueueBytesForTest("B1", 100)
+        assertTrue(manager.snapshot().sessions.first { it.identity.sessionId == "B1" }.inputPaused)
+        assertEquals(SendResult.QueueFull, manager.queueAndSendInput("B1", "x"))
+        assertEquals(SendResult.QueueFull, manager.sendSpecialKey("B1", SpecialKey.CTRL_C))
+        manager.markBytesFlushed("B1", 100)
+        assertFalse(manager.snapshot().sessions.first { it.identity.sessionId == "B1" }.inputPaused)
+        assertTrue(manager.sendSpecialKey("B1", SpecialKey.CTRL_C) is SendResult.Accepted)
+        manager.markBytesFlushed("B1", 1)
+
+        // Frozen paste refusal when switching away or calling from another session.
+        manager.selectSession("B1")
+        manager.requestPastePreview("B1", "line1\nline2")
+        assertFalse(manager.snapshot().pendingPaste!!.frozenBySwitch)
+
+        // Calling confirmPaste with wrong session refuses and leaves pendingPaste intact.
+        assertTrue(manager.confirmPaste("A1") is SendResult.Refused)
+        assertNotNull(manager.snapshot().pendingPaste)
+
+        // Switching to A1 freezes the pending paste targeting B1.
+        manager.selectSession("A1")
+        assertTrue(manager.snapshot().pendingPaste!!.frozenBySwitch)
+        assertTrue(manager.confirmPaste("B1") is SendResult.Refused)
+        assertTrue(manager.confirmPaste("A1") is SendResult.Refused)
+
+        // Switching back unfreezes and allows confirming on the original target.
+        manager.selectSession("B1")
+        assertFalse(manager.snapshot().pendingPaste!!.frozenBySwitch)
+        val pasteResult = manager.confirmPaste("B1")
+        assertEquals(SendResult.Accepted("line1\nline2".toByteArray(Charsets.UTF_8)), pasteResult)
+        assertNull(manager.snapshot().pendingPaste)
+        assertEquals("paste", manager.snapshot().journal.last().kind)
+
+        // Read-only refusal when disconnected or ended (no auto-replay).
+        manager.disconnectSession("B1", ended = false)
+        assertEquals(SendResult.ReadOnly(TerminalStatus.DISCONNECTED), manager.queueAndSendInput("B1", "ls\n"))
+        assertEquals(SendResult.ReadOnly(TerminalStatus.DISCONNECTED), manager.sendSpecialKey("B1", SpecialKey.ENTER))
+        assertNull(manager.queueResize("B1", 120, 40))
+
+        manager.disconnectSession("A1", ended = true)
+        assertEquals(SendResult.ReadOnly(TerminalStatus.ENDED), manager.queueAndSendInput("A1", "pwd\n"))
+    }
+
+    @Test
+    fun persistedAppStateBackwardCompatibleAndSetSessionLayoutPreservesLiveState() {
+        // Legacy v1 payload missing sessionLayout must deserialize cleanly to GROUPED_PANEL.
+        val legacyJson = """
+            {"schemaVersion":1,"tutorialCompletedOrDismissed":true,"locale":"EN","lockEnabled":false,"lockTimeout":"OFF","completedSetupSteps":["s1"]}
+        """.trimIndent()
+        val decoded = Json { ignoreUnknownKeys = true }.decodeFromString<PersistedAppState>(legacyJson)
+        assertEquals("GROUPED_PANEL", decoded.sessionLayout)
+
+        // Unknown sessionLayout value falls back to GROUPED_PANEL on load.
+        val storage = FakeProtectedStorage()
+        storage.primary = """
+            {"schemaVersion":1,"tutorialCompletedOrDismissed":true,"locale":"EN","lockEnabled":false,"lockTimeout":"OFF","completedSetupSteps":[],"sessionLayout":"UNKNOWN_MODE"}
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val controller = MythenController(VersionedAppStore(storage), clockMs = { 1_000L })
+        controller.startFreshOrReopen()
+        assertEquals(SessionLayout.GROUPED_PANEL, controller.state.sessionLayout)
+
+        // Live draft and active consent must remain untouched when changing layout.
+        controller.updateLiveDraft("keep-this-draft")
+        val req = ConsentRequest(
+            requestId = "req-1",
+            host = "host-a.example.invalid",
+            account = "ops",
+            destination = "host-a.example.invalid:22",
+            operation = "inspect",
+            expectedEffect = "Read-only check",
+            privilege = "user",
+            costNotice = "free",
+            maskedArguments = "none",
+            recoveryHint = "retry",
+            createdAtMs = 1_000L,
+            expiresAtMs = 60_000L,
+        )
+        controller.openConsentPreview(req)
+        controller.setSessionLayout(SessionLayout.QUICK_TABS)
+
+        assertEquals(SessionLayout.QUICK_TABS, controller.state.sessionLayout)
+        assertEquals("keep-this-draft", controller.state.liveSession.draftText)
+        assertEquals("req-1", controller.state.activeConsent?.requestId)
+
+        // Reopen must restore persisted QUICK_TABS.
+        val reopened = MythenController(VersionedAppStore(storage), clockMs = { 2_000L })
+        reopened.startFreshOrReopen()
+        assertEquals(SessionLayout.QUICK_TABS, reopened.state.sessionLayout)
+    }
+
+    @Test
+    fun defaultOpenTerminalThrowsUnsupportedForLegacyConnections() {
+        val fake = object : SshConnection {
+            override val active: Boolean = true
+            override fun inspect(): HostReport = HostReport("ubuntu", "24.04", "x86_64", "ops", false)
+            override fun close() = Unit
+        }
+        try {
+            fake.openTerminal()
+            fail("Expected SshFailure(UNSUPPORTED)")
+        } catch (failure: SshFailure) {
+            assertEquals(SshProblem.UNSUPPORTED, failure.reason)
+        }
+    }
+}

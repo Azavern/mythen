@@ -22,9 +22,9 @@ Use PLANNED before work, IMPLEMENTED after a linked change and VERIFIED only wit
 | FR-008 | SSH login | LINK, STORE | UI-03, UI-10 | SEC-005, SEC-002 | Security · FR-008 · 5.1, 6.1 | [03](planning/phases/03-ssh.md) | [03](implementation/phase-03-ssh.md) | IMPLEMENTED |
 | FR-009 | Setup consent | SETUP, HOST, LINK | UI-04, UI-03, UI-09 | SEC-003, SEC-002, SEC-005 | Consent · FR-009 · 8.1 | [02](planning/phases/02-foundation.md) | [02](implementation/phase-02-foundation.md) | VERIFIED |
 | FR-010 | Optional helper | HOST, SETUP, LINK, TERM, AGENT, CHAT, STORE | UI-04, UI-05, UI-07, UI-08 | SEC-006, SEC-003, SEC-004, SEC-008, SEC-010, SEC-016 | Integration · FR-010 · 5.1 | [08](planning/phases/08-providers.md) |  | PLANNED |
-| FR-011 | Terminal | TERM, SESSION, LINK | UI-05, UI-06 | SEC-004, SEC-007 | Routing · FR-011 · 8.3 | [04](planning/phases/04-terminal.md) |  | PLANNED |
-| FR-012 | Mobile input | TERM, SESSION | UI-05, UI-06 | SEC-007, SEC-004 | Device · FR-012 · 8.3 | [04](planning/phases/04-terminal.md) |  | PLANNED |
-| FR-013 | Session switcher | SESSION, APP | UI-06, UI-05, UI-07, UI-12 | SEC-004, SEC-008 | Device · FR-013 · 8.3 | [04](planning/phases/04-terminal.md) |  | PLANNED |
+| FR-011 | Terminal | TERM, SESSION, LINK | UI-05, UI-06 | SEC-004, SEC-007 | Routing · FR-011 · 8.3 | [04](planning/phases/04-terminal.md) | [04](implementation/phase-04-terminal.md) | IMPLEMENTED |
+| FR-012 | Mobile input | TERM, SESSION | UI-05, UI-06 | SEC-007, SEC-004 | Device · FR-012 · 8.3 | [04](planning/phases/04-terminal.md) | [04](implementation/phase-04-terminal.md) | IMPLEMENTED |
+| FR-013 | Session switcher | SESSION, APP | UI-06, UI-05, UI-07, UI-12 | SEC-004, SEC-008 | Device · FR-013 · 8.3 | [04](planning/phases/04-terminal.md) | [04](implementation/phase-04-terminal.md) | IMPLEMENTED |
 | FR-014 | Single controller | SESSION, AGENT, TERM | UI-06, UI-07, UI-05 | SEC-008, SEC-004, SEC-020 | Concurrency · FR-014 · 8.3 | [06](planning/phases/06-continuity.md) |  | PLANNED |
 | FR-015 | Recovery | SESSION, LINK, TERM, AGENT, APP | UI-06, UI-03, UI-05, UI-07, UI-10 | SEC-008, SEC-002, SEC-004, SEC-020, SEC-005 | Fault · FR-015 · 8.3 | [06](planning/phases/06-continuity.md) |  | PLANNED |
 | FR-016 | Agent mode | AGENT, SESSION, HOST | UI-07, UI-05, UI-06 | SEC-008, SEC-007, SEC-009, SEC-020 | Contract · FR-016 · 8.3 | [05](planning/phases/05-agents.md) |  | PLANNED |

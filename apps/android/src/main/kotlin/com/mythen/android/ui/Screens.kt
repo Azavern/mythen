@@ -336,6 +336,7 @@ fun WorkspaceScreen(
     servers: List<WorkspaceServerItem> = emptyList(),
     onSelectServer: (String) -> Unit = {},
     onTrySimulation: (() -> Unit)? = null,
+    sessionSwitcher: (@Composable () -> Unit)? = null,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
     var draftExpanded by remember { mutableStateOf(state.liveSession.draftText.isNotEmpty()) }
@@ -376,6 +377,9 @@ fun WorkspaceScreen(
         },
         contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
     ) {
+        if (sessionSwitcher != null) {
+            sessionSwitcher()
+        }
         if (servers.isEmpty()) {
             SurfaceCard(
                 contentPadding = PaddingValues(

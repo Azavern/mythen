@@ -1,6 +1,7 @@
 package com.mythen.core.ssh
 
 import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
@@ -337,6 +338,93 @@ private class VerifiedConnection(
         } finally {
             exec.disconnect()
         }
+    }
+
+    @Synchronized
+    override fun openTerminal(cols: Int, rows: Int): TerminalChannel {
+        if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+        val safeCols = cols.coerceIn(MIN_PTY_COLS, MAX_PTY_COLS)
+        val safeRows = rows.coerceIn(MIN_PTY_ROWS, MAX_PTY_ROWS)
+        var channel: ChannelShell? = null
+        try {
+            val shell = session.openChannel("shell") as ChannelShell
+            channel = shell
+            shell.setPty(true)
+            shell.setPtyType("xterm-256color")
+            shell.setPtySize(safeCols, safeRows, 0, 0)
+            val stdout = shell.inputStream
+            val stdin = shell.outputStream
+            shell.connect(5_000)
+            if (!active || !shell.isConnected) {
+                shell.disconnect()
+                throw SshFailure(if (active) SshProblem.SHELL_DENIED else SshProblem.UNREACHABLE)
+            }
+            return object : TerminalChannel {
+                private val writeLock = Any()
+
+                @Volatile
+                private var closed = false
+
+                override val active: Boolean
+                    get() = !closed && session.isConnected && shell.isConnected
+
+                override fun write(bytes: ByteArray) {
+                    if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+                    try {
+                        synchronized(writeLock) {
+                            if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+                            stdin.write(bytes)
+                            stdin.flush()
+                        }
+                    } catch (failure: SshFailure) {
+                        throw failure
+                    } catch (_: IOException) {
+                        throw SshFailure(SshProblem.UNREACHABLE)
+                    } catch (_: Exception) {
+                        throw SshFailure(SshProblem.UNREACHABLE)
+                    }
+                }
+
+                override fun resize(cols: Int, rows: Int) {
+                    if (!active) return
+                    val boundedCols = cols.coerceIn(MIN_PTY_COLS, MAX_PTY_COLS)
+                    val boundedRows = rows.coerceIn(MIN_PTY_ROWS, MAX_PTY_ROWS)
+                    try {
+                        shell.setPtySize(boundedCols, boundedRows, 0, 0)
+                    } catch (_: Exception) {
+                        // Channel may have closed concurrently while resizing.
+                    }
+                }
+
+                override fun read(buffer: ByteArray): Int {
+                    if (closed || !session.isConnected) return -1
+                    return try {
+                        val count = stdout.read(buffer)
+                        if (count < 0) -1 else count
+                    } catch (_: IOException) {
+                        -1
+                    }
+                }
+
+                override fun close() {
+                    closed = true
+                    runCatching { shell.disconnect() }
+                }
+            }
+        } catch (failure: SshFailure) {
+            channel?.disconnect()
+            throw failure
+        } catch (_: Exception) {
+            channel?.disconnect()
+            throw SshFailure(if (active) SshProblem.SHELL_DENIED else SshProblem.UNREACHABLE)
+        }
+    }
+
+    private companion object {
+        const val MIN_PTY_COLS = 20
+        const val MAX_PTY_COLS = 500
+        const val MIN_PTY_ROWS = 5
+        const val MAX_PTY_ROWS = 200
     }
 }
 

@@ -1,6 +1,6 @@
 # Mythen working state
 
-Updated 2026-12-24 · Phase 03 verified live on owner VPS and ready to push · Starting Phase 04
+Updated 2026-12-24 · Phase 03 pushed (`ebedc17`) · Phase 04 verified on owner VPS and phone
 
 ## 1. Resume here
 
@@ -86,3 +86,13 @@ See [phase-03-ssh.md](../implementation/phase-03-ssh.md). `agy` took over Phase 
 - [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Install `Success`, cold launch `3346 ms`, zero `logcat` errors.
 - [VERIFIED: owner real-VPS physical-phone check, 2026-12-24] Owner verified the new app icon, polished UI, global and per-item host/IP eye toggles, 3-step `Verify server identity` (`sudo` toggle and neutral placeholder), and live SSH connection to a real VPS (no host/IP/credentials recorded).
 - [UNTESTED] Isolated two-host 60s outage test and Ubuntu LTS / Debian Stable image matrix remain open before promoting `FR-005` through `FR-008` and `NFR-004` from `IMPLEMENTED` to `VERIFIED`.
+
+## 9. Phase 04 checks on 24 December 2026
+
+See [phase-04-terminal.md](../implementation/phase-04-terminal.md). Phase 03 was committed and pushed at `ebedc17`. Matrix rows `FR-011`, `FR-012`, and `FR-013` are now `IMPLEMENTED` (7 `VERIFIED`, 8 `IMPLEMENTED`, 45 `PLANNED`).
+
+- [VERIFIED: `.\gradlew.bat :core:test --offline --no-daemon`, 2026-12-24] 45/45 JUnit 4 tests passed (including 8 Phase 04 tests covering `tests/fixtures/switch_during_paste.json` across all 3 `SessionLayout` modes, >512 KiB flood isolation, `SEC-007` sanitization, special keys, resize coalescing, backpressure, and backward-compatible layout persistence).
+- [VERIFIED: `.\gradlew.bat :apps:android:assembleDebug :apps:android:lintDebug --offline --no-daemon`, 2026-12-24] `BUILD SUCCESSFUL`; `lintDebug` passed with zero errors; `check-docs.mjs --phases` and `--reverse` passed.
+- [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Install `Success`, cold launch `4833 ms`, zero `logcat` errors.
+- [VERIFIED: owner real-VPS physical-phone check, 2026-12-24] Owner completed interactive 6-step walkthrough (2 terminals, special keys, paste preview/cancel and frozen-on-switch, all 3 `UI-06` switcher layouts with host privacy eye toggle, and read-only disconnect without affecting the sibling terminal). No host/IP/credentials/output recorded.
+- [UNTESTED] Shell-only account, 200% font scale, TalkBack, and two-host 10-command outage isolation remain open before promoting `FR-011`, `FR-012`, and `FR-013` from `IMPLEMENTED` to `VERIFIED`.

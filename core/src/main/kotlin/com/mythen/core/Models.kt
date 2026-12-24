@@ -24,6 +24,12 @@ enum class LaunchRoute {
     LIVE_SETUP,
 }
 
+enum class SessionLayout {
+    GROUPED_PANEL,
+    QUICK_TABS,
+    PERSISTENT_LIST,
+}
+
 enum class ConsentOutcome {
     PENDING,
     APPROVED,
@@ -91,4 +97,5 @@ data class PersistedAppState(
     val lockEnabled: Boolean = true,
     val lockTimeout: String = "ONE_MINUTE",
     val completedSetupSteps: List<String> = emptyList(),
+    val sessionLayout: String = "GROUPED_PANEL",
 )
