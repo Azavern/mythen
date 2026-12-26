@@ -625,8 +625,7 @@ class AndroidAgentController(
             if (selectedId != null) {
                 selectedRunByProfile[profileId] = selectedId
             } else {
-                profileGeneration[profileId] = (profileGeneration[profileId] ?: 0) + 1
-            selectedRunByProfile.remove(profileId)
+                selectedRunByProfile.remove(profileId)
             }
             AgentWorkspaceState(
                 runs = profileRuns,
