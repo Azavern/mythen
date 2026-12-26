@@ -45,10 +45,12 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LinkOff
@@ -121,8 +123,11 @@ import com.mythen.android.ssh.SshScreenState
 import com.mythen.core.ssh.HostPin
 import com.mythen.core.ssh.HostReport
 import com.mythen.core.ssh.KeyBoundaryStatus
+import com.mythen.core.ssh.ProfileCatalog
 import com.mythen.core.ssh.SshProblem
+import com.mythen.core.ssh.SshProfile
 import com.mythen.core.ssh.SshTarget
+import com.mythen.core.ssh.resolveHostChain
 import kotlinx.coroutines.delay
 
 internal fun SshTarget.destination(): String {
@@ -178,9 +183,20 @@ internal fun SshScreens(
 ) {
     val labels = remember(isIndonesian) { SshLabels(isIndonesian) }
     val selected = state.profiles.firstOrNull { it.profile.id == state.selectedProfileId }
+    val editing = state.editingProfileId?.let { editId ->
+        state.profiles.firstOrNull { it.profile.id == editId }
+    }
 
     when {
+        editing != null -> ProfileFormScreen(
+            state = state,
+            editingProfile = editing.profile,
+            labels = labels,
+            actions = actions,
+            modifier = modifier,
+        )
         selected != null -> ProfileDetailsScreen(
+            state = state,
             view = selected,
             labels = labels,
             actions = actions,
@@ -188,8 +204,9 @@ internal fun SshScreens(
             onOpenAiTools = onOpenAiTools,
             modifier = modifier,
         )
-        state.showAddForm -> AddProfileScreen(
+        state.showAddForm -> ProfileFormScreen(
             state = state,
+            editingProfile = null,
             labels = labels,
             actions = actions,
             modifier = modifier,
@@ -228,6 +245,7 @@ private fun OnPause(clear: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileListScreen(
     state: SshScreenState,
@@ -387,11 +405,26 @@ private fun ProfileListScreen(
                                 )
                             }
                         }
-                        StatusPill(
-                            text = status.text,
-                            icon = status.icon,
-                            tone = status.tone,
-                        )
+                        val jumpLabel = view.profile.jumpProfileId?.let { jumpId ->
+                            state.profiles.firstOrNull { it.profile.id == jumpId }?.profile?.label
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+                        ) {
+                            StatusPill(
+                                text = status.text,
+                                icon = status.icon,
+                                tone = status.tone,
+                            )
+                            if (jumpLabel != null) {
+                                StatusPill(
+                                    text = labels.jumpVia(jumpLabel),
+                                    icon = Icons.Rounded.Hub,
+                                    tone = StatusTone.NEUTRAL,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -496,34 +529,99 @@ private fun VpsGuideScreen(
     }
 }
 
+private fun candidateJumpProfiles(
+    allProfiles: List<ProfileView>,
+    editingProfileId: String?,
+): List<ProfileView> {
+    if (allProfiles.isEmpty()) return emptyList()
+    if (editingProfileId == null) return allProfiles
+    val catalog = runCatching {
+        ProfileCatalog(profiles = allProfiles.map { it.profile })
+    }.getOrNull()
+    return allProfiles.filter { candidate ->
+        if (candidate.profile.id == editingProfileId) return@filter false
+        if (catalog == null) return@filter candidate.profile.jumpProfileId != editingProfileId
+        val chain = runCatching { resolveHostChain(catalog, candidate.profile.id) }.getOrNull()
+        chain != null && chain.none { it.id == editingProfileId } && chain.size < 4
+    }
+}
+
+private fun normalizedHostForCompare(raw: String): String {
+    val trimmed = raw.trim()
+    val unwrapped = if (trimmed.startsWith('[') && trimmed.endsWith(']') && ':' in trimmed) {
+        trimmed.substring(1, trimmed.length - 1).trim()
+    } else {
+        trimmed
+    }
+    return unwrapped.lowercase()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddProfileScreen(
+private fun ProfileFormScreen(
     state: SshScreenState,
+    editingProfile: SshProfile?,
     labels: SshLabels,
     actions: SshActions,
     modifier: Modifier = Modifier,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
     val focusManager = LocalFocusManager.current
-    var label by remember { mutableStateOf("") }
-    var host by remember { mutableStateOf("") }
-    var port by remember { mutableStateOf("22") }
-    var account by remember { mutableStateOf("") }
+    val formKey = editingProfile?.id ?: "new"
+    var label by remember(formKey) { mutableStateOf(editingProfile?.label.orEmpty()) }
+    var host by remember(formKey) { mutableStateOf(editingProfile?.target?.host.orEmpty()) }
+    var port by remember(formKey) { mutableStateOf(editingProfile?.target?.port?.toString() ?: "22") }
+    var account by remember(formKey) { mutableStateOf(editingProfile?.target?.account.orEmpty()) }
+    var jumpProfileId by remember(formKey) { mutableStateOf(editingProfile?.jumpProfileId) }
+    var showJumpPicker by remember(formKey) { mutableStateOf(false) }
+
+    val jumpCandidates = remember(state.profiles, editingProfile?.id) {
+        candidateJumpProfiles(state.profiles, editingProfile?.id)
+    }
+    val selectedJump = remember(jumpProfileId, state.profiles) {
+        jumpProfileId?.let { id -> state.profiles.firstOrNull { it.profile.id == id } }
+    }
 
     val parsedPort = port.trim().toIntOrNull()?.takeIf { it in 1..65535 }
     val portError = port.isNotEmpty() && parsedPort == null
     val canSubmit = label.isNotBlank() && host.isNotBlank() && account.isNotBlank() && parsedPort != null
 
+    val endpointWillResetPin = remember(editingProfile, host, parsedPort) {
+        editingProfile != null &&
+            editingProfile.pin != null &&
+            (normalizedHostForCompare(host) != editingProfile.target.normalizedHost ||
+                (parsedPort != null && parsedPort != editingProfile.target.port))
+    }
+
     val submit: () -> Unit = {
         if (canSubmit) {
-            actions.addProfile(label.trim(), host.trim(), port.trim(), account.trim())
+            if (editingProfile != null) {
+                actions.updateProfile(
+                    id = editingProfile.id,
+                    label = label.trim(),
+                    host = host.trim(),
+                    portText = port.trim(),
+                    account = account.trim(),
+                    jumpProfileId = jumpProfileId,
+                )
+            } else {
+                actions.addProfile(
+                    label = label.trim(),
+                    host = host.trim(),
+                    portText = port.trim(),
+                    account = account.trim(),
+                    jumpProfileId = jumpProfileId,
+                )
+            }
         }
     }
 
+    val onBackAction = if (editingProfile != null) actions::closeEditForm else actions::closeAddForm
+
     MythenScaffold(
         modifier = modifier,
-        title = labels.newProfile,
-        onBack = actions::closeAddForm,
+        title = if (editingProfile != null) labels.editProfile else labels.newProfile,
+        onBack = onBackAction,
         backLabel = labels.back,
         contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
     ) {
@@ -538,6 +636,15 @@ private fun AddProfileScreen(
                 text = labels.problem(state.globalProblem),
                 icon = Icons.Rounded.ErrorOutline,
                 tone = StatusTone.DANGER,
+                politeLiveRegion = true,
+            )
+        }
+
+        if (endpointWillResetPin) {
+            StatusBanner(
+                text = labels.editPinResetWarning,
+                icon = Icons.Rounded.WarningAmber,
+                tone = StatusTone.WARNING,
                 politeLiveRegion = true,
             )
         }
@@ -628,12 +735,223 @@ private fun AddProfileScreen(
                 ),
             )
 
+            if (jumpCandidates.isNotEmpty() || selectedJump != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs)) {
+                    Text(
+                        text = labels.jumpHostLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = semantic.subtleText,
+                    )
+                    Surface(
+                        onClick = { showJumpPicker = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = MythenSpacing.minTouch),
+                        shape = fieldShape,
+                        color = semantic.surfaceCode,
+                        border = BorderStroke(1.dp, semantic.borderSubtle),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = MythenSpacing.md,
+                                vertical = MythenSpacing.sm + 2.dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Hub,
+                                contentDescription = null,
+                                tint = if (selectedJump != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    semantic.subtleText
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = selectedJump?.profile?.label ?: labels.jumpNone,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selectedJump != null) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (selectedJump != null) {
+                                    Text(
+                                        text = selectedJump.profile.target.destination(),
+                                        style = MythenMonospaceStyle,
+                                        color = semantic.subtleText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = semantic.subtleText,
+                            )
+                        }
+                    }
+                    Text(
+                        text = labels.jumpHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantic.subtleText,
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(MythenSpacing.xs))
             PrimaryButton(
-                text = labels.save,
+                text = if (editingProfile != null) labels.saveChanges else labels.save,
                 enabled = canSubmit,
                 onClick = submit,
             )
+        }
+    }
+
+    if (showJumpPicker) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showJumpPicker = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = MythenSpacing.lg)
+                    .padding(bottom = MythenSpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+            ) {
+                Text(
+                    text = labels.jumpChooseTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(bottom = MythenSpacing.xs)
+                        .semantics { heading() },
+                )
+                if (editingProfile != null && state.profiles.size > jumpCandidates.size + 1) {
+                    Text(
+                        text = labels.jumpCycleFiltered,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantic.subtleText,
+                        modifier = Modifier.padding(bottom = MythenSpacing.xs),
+                    )
+                }
+                val directSelected = jumpProfileId == null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 54.dp)
+                        .clip(RoundedCornerShape(MythenSpacing.controlRadius))
+                        .clickable(role = Role.Button) {
+                            jumpProfileId = null
+                            showJumpPicker = false
+                        }
+                        .padding(horizontal = MythenSpacing.sm, vertical = MythenSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                ) {
+                    Surface(
+                        modifier = Modifier.size(36.dp),
+                        shape = CircleShape,
+                        color = if (directSelected) semantic.accentContainer else semantic.neutralContainer,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Dns,
+                                contentDescription = null,
+                                tint = if (directSelected) MaterialTheme.colorScheme.primary else semantic.subtleText,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = labels.jumpNone,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (directSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (directSelected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                jumpCandidates.forEach { option ->
+                    val isSelected = option.profile.id == jumpProfileId
+                    val pinReady = option.profile.pin != null
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 60.dp)
+                            .clip(RoundedCornerShape(MythenSpacing.controlRadius))
+                            .clickable(role = Role.Button) {
+                                jumpProfileId = option.profile.id
+                                showJumpPicker = false
+                            }
+                            .padding(horizontal = MythenSpacing.sm, vertical = MythenSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                    ) {
+                        Surface(
+                            modifier = Modifier.size(36.dp),
+                            shape = CircleShape,
+                            color = if (isSelected) semantic.accentContainer else semantic.neutralContainer,
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Hub,
+                                    contentDescription = null,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else semantic.subtleText,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = option.profile.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (pinReady) labels.jumpPinReady else labels.unverified,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (pinReady) semantic.success else semantic.warning,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -644,8 +962,10 @@ private fun ProfileView.needsVerification(): Boolean =
         profile.pin == null ||
         (observedPin != null && observedPin != profile.pin)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfileDetailsScreen(
+    state: SshScreenState,
     view: ProfileView,
     labels: SshLabels,
     actions: SshActions,
@@ -656,6 +976,11 @@ private fun ProfileDetailsScreen(
     val semantic = MythenThemeDefaults.semanticColors
     val id = view.profile.id
     val status = profileStatusMeta(view, labels)
+    val jumpView = remember(view.profile.jumpProfileId, state.profiles) {
+        view.profile.jumpProfileId?.let { jumpId ->
+            state.profiles.firstOrNull { it.profile.id == jumpId }
+        }
+    }
     var removing by remember(id) { mutableStateOf(false) }
 
     OnPause { removing = false }
@@ -685,6 +1010,20 @@ private fun ProfileDetailsScreen(
         backLabel = labels.back,
         actions = {
             IconButton(
+                onClick = { actions.openEditForm(id) },
+                enabled = !view.busy,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = labels.editAction,
+                    tint = if (view.busy) {
+                        semantic.subtleText.copy(alpha = 0.4f)
+                    } else {
+                        MaterialTheme.colorScheme.onBackground
+                    },
+                )
+            }
+            IconButton(
                 onClick = { removing = true },
                 enabled = !view.busy,
             ) {
@@ -697,12 +1036,33 @@ private fun ProfileDetailsScreen(
         },
         contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
     ) {
-        StatusPill(
-            text = status.text,
-            icon = status.icon,
-            tone = status.tone,
-            politeLiveRegion = true,
-        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+        ) {
+            StatusPill(
+                text = status.text,
+                icon = status.icon,
+                tone = status.tone,
+                politeLiveRegion = true,
+            )
+            if (jumpView != null) {
+                StatusPill(
+                    text = labels.jumpVia(jumpView.profile.label),
+                    icon = Icons.Rounded.Hub,
+                    tone = if (jumpView.profile.pin != null) StatusTone.ACCENT else StatusTone.WARNING,
+                )
+            }
+        }
+
+        if (jumpView != null && jumpView.profile.pin == null) {
+            StatusBanner(
+                text = labels.jumpPinMissing,
+                icon = Icons.Rounded.Shield,
+                tone = StatusTone.WARNING,
+                politeLiveRegion = true,
+            )
+        }
 
         view.problem?.takeUnless { it == SshProblem.HOST_CHANGED }?.let { problem ->
             StatusBanner(
