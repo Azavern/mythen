@@ -2,6 +2,9 @@ package com.mythen.core.terminal
 
 import com.mythen.core.SessionLayout
 import com.mythen.core.ssh.SshProblem
+import java.nio.ByteBuffer
+import java.nio.CharBuffer
+import java.nio.charset.CodingErrorAction
 
 private const val MIN_TERMINAL_COLS = 20
 private const val MAX_TERMINAL_COLS = 500
@@ -46,6 +49,11 @@ enum class SpecialKey {
     RIGHT,
     HOME,
     END,
+    PAGE_UP,
+    PAGE_DOWN,
+    INSERT,
+    DELETE,
+    BACKSPACE,
     ENTER;
 
     fun toBytes(): ByteArray = when (this) {
@@ -61,6 +69,11 @@ enum class SpecialKey {
         LEFT -> byteArrayOf(0x1B, '['.code.toByte(), 'D'.code.toByte())
         HOME -> byteArrayOf(0x1B, '['.code.toByte(), 'H'.code.toByte())
         END -> byteArrayOf(0x1B, '['.code.toByte(), 'F'.code.toByte())
+        PAGE_UP -> "\u001B[5~".toByteArray(Charsets.US_ASCII)
+        PAGE_DOWN -> "\u001B[6~".toByteArray(Charsets.US_ASCII)
+        INSERT -> "\u001B[2~".toByteArray(Charsets.US_ASCII)
+        DELETE -> "\u001B[3~".toByteArray(Charsets.US_ASCII)
+        BACKSPACE -> byteArrayOf(0x7F)
         ENTER -> byteArrayOf('\r'.code.toByte())
     }
 }
@@ -75,6 +88,8 @@ fun encodeCtrlChar(ch: Char): ByteArray? = when (ch) {
     '_' -> byteArrayOf(0x1F)
     else -> null
 }
+
+fun encodeAltChar(ch: Char): ByteArray = byteArrayOf(0x1B) + ch.toString().toByteArray(Charsets.UTF_8)
 
 data class SanitizedOutput(
     val text: String,
@@ -471,6 +486,8 @@ data class TerminalSessionSnapshot(
     val size: TerminalSize,
     val pendingAlertId: String?,
     val lastError: SshProblem?,
+    /** Styled VT screen (primary or alternate), scrollback and input modes. Inert display data (SEC-007). */
+    val vtSnapshot: VtSnapshot = VtSnapshot.empty(size.cols, size.rows),
 )
 
 data class TerminalWorkspaceState(
@@ -505,11 +522,13 @@ class TerminalWorkspaceManager(
     private val maxBytesPerSession: Int = 131_072,
     private val maxLinesPerSession: Int = 1_500,
     private val maxQueuedBytesPerSession: Int = 16_384,
+    private val scrollbackLinesPerSession: Int = VtEmulator.DEFAULT_SCROLLBACK_LINES,
 ) {
     init {
         require(maxBytesPerSession > 0) { "maxBytesPerSession must be positive" }
         require(maxLinesPerSession > 0) { "maxLinesPerSession must be positive" }
         require(maxQueuedBytesPerSession > 0) { "maxQueuedBytesPerSession must be positive" }
+        require(scrollbackLinesPerSession >= 0) { "scrollbackLinesPerSession must not be negative" }
     }
 
     private class SessionRecord(
@@ -517,12 +536,18 @@ class TerminalWorkspaceManager(
         val lifetime: SessionLifetime,
         var status: TerminalStatus,
         val buffer: BoundedTerminalBuffer,
+        val vt: VtEmulator,
         var draft: String,
         var queuedInputBytes: Int,
         var size: TerminalSize,
         var pendingAlertId: String? = null,
         var lastError: SshProblem? = null,
-    )
+    ) {
+        val utf8Decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+        val utf8Carry: ByteBuffer = ByteBuffer.allocate(8)
+    }
 
     private var layout: SessionLayout = SessionLayout.GROUPED_PANEL
     private val sessions = linkedMapOf<String, SessionRecord>()
@@ -552,6 +577,7 @@ class TerminalWorkspaceManager(
             lifetime = SessionLifetime.TEMPORARY,
             status = TerminalStatus.OPENING,
             buffer = BoundedTerminalBuffer(maxBytesPerSession, maxLinesPerSession),
+            vt = VtEmulator(boundedSize.cols, boundedSize.rows, scrollbackLinesPerSession),
             draft = initialDraft,
             queuedInputBytes = 0,
             size = boundedSize,
@@ -620,13 +646,87 @@ class TerminalWorkspaceManager(
     @Synchronized
     fun appendOutput(sessionId: String, raw: String): SanitizedOutput {
         val record = sessions[sessionId] ?: return SanitizedOutput("", 0, 0, 0)
+        record.vt.feed(raw)
         return record.buffer.appendRaw(raw)
+    }
+
+    /**
+     * Streams raw UTF-8 bytes into a session, preserving multi-byte UTF-8 characters and split escape
+     * sequences across arbitrary chunk boundaries.
+     */
+    @Synchronized
+    fun appendOutputBytes(
+        sessionId: String,
+        bytes: ByteArray,
+        offset: Int = 0,
+        length: Int = bytes.size - offset,
+    ): SanitizedOutput {
+        require(offset >= 0 && length >= 0 && offset + length <= bytes.size) { "invalid range" }
+        val record = sessions[sessionId] ?: return SanitizedOutput("", 0, 0, 0)
+        if (length == 0) return SanitizedOutput("", 0, 0, 0)
+        record.vt.feedBytes(bytes, offset, length)
+        val decoded = decodeUtf8Chunk(record, bytes, offset, length)
+        return if (decoded.isEmpty()) SanitizedOutput("", 0, 0, 0) else record.buffer.appendRaw(decoded)
+    }
+
+    private fun decodeUtf8Chunk(record: SessionRecord, bytes: ByteArray, offset: Int, length: Int): String {
+        val sb = StringBuilder(length)
+        val out = CharBuffer.allocate(256)
+        var pos = offset
+        val end = offset + length
+        if (record.utf8Carry.position() > 0) {
+            while (pos < end && record.utf8Carry.hasRemaining()) {
+                record.utf8Carry.put(bytes[pos++])
+                record.utf8Carry.flip()
+                out.clear()
+                record.utf8Decoder.decode(record.utf8Carry, out, false)
+                out.flip()
+                if (out.hasRemaining()) {
+                    sb.append(out)
+                    record.utf8Carry.compact()
+                    if (record.utf8Carry.position() == 0) break
+                } else {
+                    record.utf8Carry.compact()
+                }
+            }
+            if (record.utf8Carry.position() > 0 && pos >= end) {
+                return sb.toString()
+            }
+        }
+        val mainIn = ByteBuffer.wrap(bytes, pos, end - pos)
+        while (mainIn.hasRemaining()) {
+            out.clear()
+            val res = record.utf8Decoder.decode(mainIn, out, false)
+            out.flip()
+            if (out.hasRemaining()) sb.append(out)
+            if (!res.isOverflow) break
+        }
+        if (mainIn.hasRemaining()) {
+            record.utf8Carry.put(mainIn)
+        }
+        return sb.toString()
     }
 
     @Synchronized
     fun clearBuffer(sessionId: String): TerminalWorkspaceState {
-        sessions[sessionId]?.buffer?.clearDisplay()
+        val record = sessions[sessionId]
+        if (record != null) {
+            record.buffer.clearDisplay()
+            record.vt.clearDisplay()
+        }
         return buildSnapshot()
+    }
+
+    /**
+     * Returns and clears fixed-format terminal replies (DA, DSR, cursor position) queued by the emulator.
+     * Replies never contain host data or output-derived text. Sessions that are not ACTIVE drop pending
+     * replies so a stale answer is never delivered after a disconnect or to another session.
+     */
+    @Synchronized
+    fun drainTerminalResponses(sessionId: String): ByteArray {
+        val record = sessions[sessionId] ?: return ByteArray(0)
+        val bytes = record.vt.drainResponses()
+        return if (record.status == TerminalStatus.ACTIVE) bytes else ByteArray(0)
     }
 
     @Synchronized
@@ -652,12 +752,48 @@ class TerminalWorkspaceManager(
     fun sendSpecialKey(sessionId: String, key: SpecialKey): SendResult {
         val record = sessions[sessionId] ?: return SendResult.NotFound
         if (record.status != TerminalStatus.ACTIVE) return SendResult.ReadOnly(record.status)
-        val bytes = key.toBytes()
+        return acceptKeyBytes(record, record.vt.encodeSpecialKey(key), key.name)
+    }
+
+    /** Sends an extended key (PgUp, PgDn, Home, End, F1..F12 and modified variants), honouring DECCKM. */
+    @Synchronized
+    fun sendVtKey(
+        sessionId: String,
+        key: VtKey,
+        modifiers: VtModifiers = VtModifiers.NONE,
+    ): SendResult {
+        val record = sessions[sessionId] ?: return SendResult.NotFound
+        if (record.status != TerminalStatus.ACTIVE) return SendResult.ReadOnly(record.status)
+        return acceptKeyBytes(record, record.vt.encodeKey(key, modifiers), modifiers.label() + key.name)
+    }
+
+    /** Sends Ctrl+letter or Alt+key combinations. Unsupported Ctrl combinations are refused. */
+    @Synchronized
+    fun sendModifiedChar(
+        sessionId: String,
+        codePoint: Int,
+        modifiers: VtModifiers,
+    ): SendResult {
+        val record = sessions[sessionId] ?: return SendResult.NotFound
+        if (record.status != TerminalStatus.ACTIVE) return SendResult.ReadOnly(record.status)
+        val bytes = record.vt.encodeChar(codePoint, modifiers) ?: return SendResult.Refused("unsupported_key")
+        val label = modifiers.label() + String(Character.toChars(codePoint)).uppercase()
+        return acceptKeyBytes(record, bytes, label)
+    }
+
+    private fun acceptKeyBytes(record: SessionRecord, bytes: ByteArray, label: String): SendResult {
         if (record.queuedInputBytes + bytes.size > maxQueuedBytesPerSession) {
             return SendResult.QueueFull
         }
         record.queuedInputBytes += bytes.size
-        journal.add(TerminalJournalEntry(sessionId = sessionId, id = "key-${++entrySeq}", kind = "key", text = key.name))
+        journal.add(
+            TerminalJournalEntry(
+                sessionId = record.identity.sessionId,
+                id = "key-${++entrySeq}",
+                kind = "key",
+                text = label,
+            ),
+        )
         return SendResult.Accepted(bytes)
     }
 
@@ -697,7 +833,7 @@ class TerminalWorkspaceManager(
             pendingPaste = null
             return SendResult.Empty
         }
-        val bytes = paste.text.toByteArray(Charsets.UTF_8)
+        val bytes = record.vt.encodePaste(paste.text)
         if (record.queuedInputBytes + bytes.size > maxQueuedBytesPerSession) {
             return SendResult.QueueFull
         }
@@ -744,6 +880,7 @@ class TerminalWorkspaceManager(
         )
         if (bounded == record.size) return null
         record.size = bounded
+        record.vt.resize(bounded.cols, bounded.rows)
         return bounded
     }
 
@@ -812,6 +949,7 @@ class TerminalWorkspaceManager(
                 size = record.size,
                 pendingAlertId = record.pendingAlertId,
                 lastError = record.lastError,
+                vtSnapshot = record.vt.snapshot(),
             )
         }
         return TerminalWorkspaceState(

@@ -13,6 +13,30 @@ internal class SshLabels(private val id: Boolean) {
     val existing = t("Use an existing VPS", "Gunakan VPS yang ada")
     val add = t("Add server", "Tambah server")
     val newProfile = t("New SSH profile", "Profil SSH baru")
+    val editProfile = t("Edit SSH profile", "Ubah profil SSH")
+    val editAction = t("Edit profile", "Ubah profil")
+    val saveChanges = t("Save changes", "Simpan perubahan")
+    val jumpHostLabel = t("ProxyJump / Bastion (optional)", "ProxyJump / Bastion (opsional)")
+    val jumpNone = t("Direct connection (no jump host)", "Koneksi langsung (tanpa perantara)")
+    val jumpChooseTitle = t("Choose ProxyJump / Bastion", "Pilih ProxyJump / Bastion")
+    val jumpHint = t(
+        "Tunnel through a verified bastion profile using in-process SSH forwarding (zero local ports opened).",
+        "Teruskan koneksi melalui profil bastion terverifikasi di dalam aplikasi (tanpa membuka porta lokal).",
+    )
+    fun jumpVia(jumpLabel: String) = t("Via $jumpLabel", "Melalui $jumpLabel")
+    val jumpPinReady = t("Bastion fingerprint verified", "Sidik jari bastion terverifikasi")
+    val jumpPinMissing = t(
+        "Verify the bastion server fingerprint before probing or signing in through this jump route.",
+        "Verifikasi sidik jari server bastion sebelum meminta sidik jari atau masuk melalui jalur ini.",
+    )
+    val jumpCycleFiltered = t(
+        "Profiles that already route through this server are hidden to prevent loops.",
+        "Profil yang sudah melewati server ini disembunyikan agar tidak terjadi putaran.",
+    )
+    val editPinResetWarning = t(
+        "Changing the host address or SSH port clears the saved server fingerprint. You will verify the new server identity before signing in.",
+        "Mengubah alamat host atau porta SSH akan menghapus sidik jari server tersimpan. Anda perlu memverifikasi identitas server baru sebelum masuk.",
+    )
     val empty = t("Connect to a server you control. Each profile keeps its own account and connection.",
         "Hubungkan server yang Anda kelola. Tiap profil memiliki akun dan koneksi tersendiri.")
     val guide = t("How do I get a VPS?", "Bagaimana cara mendapatkan VPS?")
