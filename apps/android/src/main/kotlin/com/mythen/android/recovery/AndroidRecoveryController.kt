@@ -105,6 +105,7 @@ class AndroidRecoveryController(
     private val isLocked: () -> Boolean,
     private val onStateChanged: (RecoveryUiState) -> Unit,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val deleteExecutorProvider: (storeId: String) -> CleanupDeleteExecutor? = { null },
 ) {
     private val retentionManager = PersonalRetentionManager(clock = clock)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -353,7 +354,7 @@ class AndroidRecoveryController(
 
     fun commitCleanupBatch(
         userConfirmedBatch: Boolean,
-        executor: CleanupDeleteExecutor = defaultLocalExecutor(),
+        executor: CleanupDeleteExecutor? = null,
     ): CleanupCommitResult? {
         if (isLocked()) return null
         val token: CleanupPreviewToken
@@ -373,13 +374,14 @@ class AndroidRecoveryController(
             candidates = latestState.candidates
         }
 
+        val effectiveExecutor = executor ?: deleteExecutorProvider(policy.storeId) ?: unavailableStoreExecutor()
         val result = retentionManager.commitCleanup(
             token = token,
             currentPolicy = policy,
             currentScope = scope,
             currentCandidates = candidates,
             userConfirmedBatch = userConfirmedBatch,
-            executor = executor,
+            executor = effectiveExecutor,
         )
 
         val snapshot = synchronized(stateLock) {
@@ -668,8 +670,8 @@ class AndroidRecoveryController(
         cryptoExecutor.shutdownNow()
     }
 
-    private fun defaultLocalExecutor(): CleanupDeleteExecutor =
-        CleanupDeleteExecutor { _, _, _, _, _ -> DeletionOutcome.CONFIRMED }
+    private fun unavailableStoreExecutor(): CleanupDeleteExecutor =
+        CleanupDeleteExecutor { _, _, _, _, _ -> DeletionOutcome.UNKNOWN_INTERRUPTED }
 
     private fun markBusy(statusKey: String) {
         val next = synchronized(stateLock) {

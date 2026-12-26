@@ -30,7 +30,6 @@ import com.mythen.core.alerts.TelegramRecipient
 import com.mythen.core.alerts.TelegramRouteRecord
 import com.mythen.core.alerts.TelegramRouteState
 import com.mythen.core.alerts.TelegramSenderTransport
-import com.mythen.core.alerts.TransportResult
 import com.mythen.core.alerts.VpsTelegramScriptGenerator
 import com.mythen.core.alerts.redactTelegramBotUrl
 
@@ -69,6 +68,7 @@ class AndroidAlertController(
     private val isLocked: () -> Boolean,
     private val onStateChanged: (AlertUiState) -> Unit,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val senderTransportProvider: (profileId: String) -> TelegramSenderTransport? = { null },
 ) {
     private val ledger = ActivityLedger()
     private val dispatcher = AndroidNotificationDispatcher(ledger)
@@ -288,17 +288,22 @@ class AndroidAlertController(
     fun sendApprovedTest(
         separateTestConsent: Boolean,
         locale: AlertLocale,
-        transport: TelegramSenderTransport = TelegramSenderTransport { _, _ -> TransportResult.ACCEPTED },
+        transport: TelegramSenderTransport? = null,
     ) {
         if (isLocked()) return
         val snapshot = synchronized(stateLock) {
+            val effectiveTransport = transport ?: senderTransportProvider(latestState.profileId)
+                ?: return@synchronized latestState.copy(
+                    lastPairingError = PairingRejectionReason.TEST_SEND_FAILED,
+                    lastStatusKey = "test_sender_unavailable",
+                )
             when (
                 val res = pairingManager.sendPairingTest(
                     principal = latestState.principal,
                     profileId = latestState.profileId,
                     separateTestConsent = separateTestConsent,
                     locale = locale,
-                    transport = transport,
+                    transport = effectiveTransport,
                 )
             ) {
                 is PairingActionResult.Ok -> latestState.copy(

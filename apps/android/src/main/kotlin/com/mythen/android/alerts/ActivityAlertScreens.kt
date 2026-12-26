@@ -225,7 +225,10 @@ fun NotificationsTelegramScreen(
     val route = state.telegramRoute
     val routeState = route?.state ?: TelegramRouteState.DISABLED
 
-    var recipientIdInput by remember { mutableStateOf("") }
+    val seededRecipientId = (state.activeChallenge?.recipientId ?: route?.recipientId)?.toString().orEmpty()
+    var recipientIdInput by remember(route?.recipientId, state.activeChallenge?.recipientId) {
+        mutableStateOf(seededRecipientId)
+    }
     var selectedChatType by remember { mutableStateOf(TelegramChatType.PRIVATE) }
     var challengeInput by remember { mutableStateOf("") }
     var scriptConsentChecked by remember { mutableStateOf(false) }
@@ -396,7 +399,7 @@ fun NotificationsTelegramScreen(
                         onClick = {
                             val code = challengeInput
                             challengeInput = ""
-                            onVerifyChallenge(code, recipientIdInput, selectedChatType)
+                            onVerifyChallenge(code, recipientIdInput.ifBlank { seededRecipientId }, selectedChatType)
                         },
                     )
                     QuietTextButton(
