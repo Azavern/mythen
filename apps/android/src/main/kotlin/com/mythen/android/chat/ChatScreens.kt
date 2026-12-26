@@ -346,7 +346,7 @@ fun ChatScreen(
                                     )
                                     Column {
                                         Text(
-                                            text = conv.title.ifBlank { "Chat" },
+                                            text = conv.title.ifBlank { labels.chatTitle },
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
@@ -444,7 +444,7 @@ fun ChatScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = if (isUser) "You" else labels.servingModelConfirmedPrefix,
+                                    text = if (isUser) labels.youLabel else labels.servingModelConfirmedPrefix,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -668,7 +668,7 @@ private fun NewConversationDialog(
                 )
                 QuietTextButton(
                     text = if (makeDefault) {
-                        "${labels.setAsFutureDefault}: ON"
+                        "${labels.setAsFutureDefault}: ${labels.enabledTag}"
                     } else {
                         labels.setAsFutureDefault
                     },
@@ -884,11 +884,11 @@ fun ChatProvidersScreen(
                 )
                 SummaryRow(
                     label = labels.runtimeLabel,
-                    value = if (insp.runtime.installed) {
-                        "Ollama ${insp.runtime.version ?: ""} (running=${insp.runtime.daemonRunning})"
-                    } else {
-                        "Not installed"
-                    },
+                    value = labels.ollamaRuntimeSummary(
+                        installed = insp.runtime.installed,
+                        version = insp.runtime.version,
+                        running = insp.runtime.daemonRunning,
+                    ),
                     monospace = true,
                 )
                 if (insp.installedModels.isNotEmpty()) {

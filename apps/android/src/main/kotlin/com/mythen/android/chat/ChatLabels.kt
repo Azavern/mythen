@@ -23,6 +23,7 @@ internal class ChatLabels(private val id: Boolean) {
     val copy = t("Copy", "Salin")
     val copied = t("Copied", "Disalin")
     val configureRoutes = t("Model routes", "Rute model")
+    val youLabel = t("You", "Anda")
 
     // Chat destinations and tool-free boundary (UI-08, FR-018, SEC-010)
     val executionAndDestinationLabel = t("Processing destination", "Tujuan pemrosesan")
@@ -70,6 +71,7 @@ internal class ChatLabels(private val id: Boolean) {
         "Mengubah pilihan ini hanya berlaku untuk obrolan baru. Obrolan yang sudah ada tetap di lokasi asalnya.",
     )
     val setAsFutureDefault = t("Use as default for new chats", "Jadikan bawaan obrolan baru")
+    val enabledTag = t("ON", "AKTIF")
 
     // Conversation lifecycle and states
     val newConversation = t("New chat", "Obrolan baru")
@@ -210,6 +212,13 @@ internal class ChatLabels(private val id: Boolean) {
     val ramAvailableLabel = t("Available RAM", "RAM tersedia")
     val diskFreeLabel = t("Free disk", "Disk bebas")
     val runtimeLabel = t("Ollama runtime", "Runtime Ollama")
+    val notInstalledLabel = t("Not installed", "Belum terpasang")
+    fun ollamaRuntimeSummary(installed: Boolean, version: String?, running: Boolean): String {
+        if (!installed) return notInstalledLabel
+        val ver = version?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+        val stateText = if (running) t("running", "aktif") else t("stopped", "berhenti")
+        return "Ollama$ver ($stateText)"
+    }
     val installedModelsLabel = t("Installed local models", "Model lokal terpasang")
     val smallerAlternativesTitle = t("Compatible smaller models", "Model lebih kecil yang kompatibel")
     val recommendAnotherRoute = t(

@@ -1231,11 +1231,16 @@ class AndroidChatController(
     }
 
     private fun vpsStoreFor(profileId: String): VpsSqliteChatStore? {
-        val executor = connectionExecutorProvider(profileId) ?: return null
+        if (connectionExecutorProvider(profileId) == null) return null
         return synchronized(vpsStoresByProfile) {
             vpsStoresByProfile.getOrPut(profileId) {
+                val dynamicExecutor = com.mythen.core.chat.RemoteCommandExecutor { command, stdin, timeoutMs, maxOutputBytes ->
+                    val live = connectionExecutorProvider(profileId)
+                        ?: throw IllegalStateException("vps_offline")
+                    live.run(command, stdin, timeoutMs, maxOutputBytes)
+                }
                 VpsSqliteChatStore(
-                    executor = executor,
+                    executor = dynamicExecutor,
                     accessValidator = { principal, pid, workspace ->
                         val verified = hostVerifiedByProfile[pid] ?: false
                         val expectedPrincipal = principalByProfile[pid]
