@@ -777,6 +777,14 @@ fun ChatProvidersScreen(
             )
         }
 
+        if (!state.vpsConnected) {
+            StatusBanner(
+                text = labels.vpsOfflineNotice,
+                icon = Icons.Rounded.CloudOff,
+                tone = StatusTone.WARNING,
+                politeLiveRegion = true,
+            )
+        }
         if (state.lastTestResult != null) {
             val res = state.lastTestResult
             StatusBanner(
@@ -850,9 +858,9 @@ fun ChatProvidersScreen(
                             },
                             modifier = Modifier.weight(1f),
                         )
-                        PrimaryButton(
+                        SecondaryTonalButton(
                             text = labels.testConnectionAction,
-                            loading = state.testingRoute && previewRouteId == route.id,
+                            enabled = !(state.testingRoute && previewRouteId == route.id),
                             onClick = {
                                 previewRouteId = route.id
                                 onPrepareTestPreview(route.id)

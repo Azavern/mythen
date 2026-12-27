@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -69,10 +70,17 @@ fun RetentionCleanupSection(
     onPreviewCleanup: () -> Unit,
     onConfirmCleanup: () -> Unit,
     onCancelPreview: () -> Unit,
+    storeDisplayNames: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val labels = remember(isIndonesian) { RecoveryLabels(isIndonesian) }
     val semantic = MythenThemeDefaults.semanticColors
+    fun friendlyStoreName(storeId: String): String =
+        storeDisplayNames[storeId] ?: when {
+            storeId == "device-store" -> if (isIndonesian) "Perangkat ini" else "This device"
+            storeId.startsWith("vps:") -> if (isIndonesian) "Riwayat VPS" else "VPS history"
+            else -> storeId
+        }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -89,12 +97,12 @@ fun RetentionCleanupSection(
 
             if (state.availableStores.size > 1) {
                 SegmentedChipRow(
-                    options = state.availableStores.map { SegmentedOption(it, it) },
+                    options = state.availableStores.map { SegmentedOption(it, friendlyStoreName(it)) },
                     selected = state.selectedStoreId,
                     onSelect = onSelectStore,
                 )
             } else {
-                SummaryRow(label = labels.storeLabel, value = state.selectedStoreId, monospace = true)
+                SummaryRow(label = labels.storeLabel, value = friendlyStoreName(state.selectedStoreId))
             }
 
             StatusPill(
@@ -389,6 +397,30 @@ fun BackupRestoreScreen(
 ) {
     val labels = remember(isIndonesian) { RecoveryLabels(isIndonesian) }
     val semantic = MythenThemeDefaults.semanticColors
+    var showSecurityInfo by remember { mutableStateOf(false) }
+
+    if (showSecurityInfo) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSecurityInfo = false },
+            title = {
+                Text(if (isIndonesian) "Enkripsi & pengecualian" else "Encryption & exclusions")
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                ) {
+                    Text(labels.createBackupIntro, style = MaterialTheme.typography.bodyMedium)
+                    Text(labels.excludedSummaryNote, style = MaterialTheme.typography.bodySmall, color = semantic.subtleText)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showSecurityInfo = false }) {
+                    Text(if (isIndonesian) "Tutup" else "Close")
+                }
+            },
+        )
+    }
 
     MythenScaffold(
         title = labels.backupScreenTitle,
@@ -434,13 +466,31 @@ fun BackupRestoreScreen(
 
         // Section 1: Create encrypted backup
         SurfaceCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = labels.createBackupHeading,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.IconButton(onClick = { showSecurityInfo = true }) {
+                    androidx.compose.material3.Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = if (isIndonesian) "Enkripsi dan pengecualian" else "Encryption and exclusions",
+                        tint = semantic.subtleText,
+                    )
+                }
+            }
             Text(
-                text = labels.createBackupHeading,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = labels.createBackupIntro,
-                style = MaterialTheme.typography.bodyMedium,
+                text = if (isIndonesian) {
+                    "Dienkripsi di perangkat tanpa menyertakan kunci, pin host, atau kredensial."
+                } else {
+                    "Encrypted on device. Keys, host pins, and credentials are never included."
+                },
+                style = MaterialTheme.typography.bodySmall,
                 color = semantic.subtleText,
             )
             Text(
@@ -485,16 +535,6 @@ fun BackupRestoreScreen(
                     politeLiveRegion = true,
                 )
             }
-            StatusBanner(
-                text = labels.excludedSummaryNote,
-                icon = Icons.Rounded.Security,
-                tone = StatusTone.NEUTRAL,
-            )
-            Text(
-                text = labels.passphraseLostWarning,
-                style = MaterialTheme.typography.bodySmall,
-                color = semantic.subtleText,
-            )
             if (state.selectedExportCategories.isEmpty()) {
                 Text(
                     text = labels.restoreEmptyHint,

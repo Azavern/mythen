@@ -337,18 +337,17 @@ fun NotificationsTelegramScreen(
             }
             SummaryRow(label = labels.server, value = serverLabel)
             if (config != null) SummaryRow(label = labels.recipientIdLabel, value = config.recipient.toString())
-            val liveMod = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
             when (state.lastStatusKey) {
-                "check_again" -> Text(labels.checkAgain, modifier = liveMod)
-                "proof_missing" -> Text(labels.proofMissing, modifier = liveMod)
-                "still_pending" -> Text(labels.pending, modifier = liveMod)
-                "telegram_disabled" -> Text(labels.routeStateLabel(TelegramRouteState.DISABLED), modifier = liveMod)
+                "check_again" -> StatusBanner(text = labels.checkAgain, icon = Icons.Rounded.WarningAmber, tone = StatusTone.WARNING, politeLiveRegion = true)
+                "proof_missing" -> StatusBanner(text = labels.proofMissing, icon = Icons.Rounded.WarningAmber, tone = StatusTone.WARNING, politeLiveRegion = true)
+                "still_pending" -> StatusBanner(text = labels.pending, icon = Icons.Rounded.WarningAmber, tone = StatusTone.WARNING, politeLiveRegion = true)
+                "telegram_disabled" -> StatusBanner(text = labels.routeStateLabel(TelegramRouteState.DISABLED), icon = Icons.Rounded.CheckCircle, tone = StatusTone.NEUTRAL, politeLiveRegion = true)
             }
             when (state.delivery) {
-                TransportResult.ACCEPTED -> if (routeState == TelegramRouteState.ENABLED) Text(labels.accepted, modifier = liveMod)
-                TransportResult.TIMEOUT_UNCERTAIN -> Text(labels.uncertain, modifier = liveMod)
-                TransportResult.RATE_LIMITED -> Text(labels.limited, modifier = liveMod)
-                TransportResult.FAILED -> Text(labels.failed, modifier = liveMod)
+                TransportResult.ACCEPTED -> if (routeState == TelegramRouteState.ENABLED) StatusBanner(text = labels.accepted, icon = Icons.Rounded.CheckCircle, tone = StatusTone.SUCCESS, politeLiveRegion = true)
+                TransportResult.TIMEOUT_UNCERTAIN -> StatusBanner(text = labels.uncertain, icon = Icons.Rounded.WarningAmber, tone = StatusTone.WARNING, politeLiveRegion = true)
+                TransportResult.RATE_LIMITED -> StatusBanner(text = labels.limited, icon = Icons.Rounded.WarningAmber, tone = StatusTone.WARNING, politeLiveRegion = true)
+                TransportResult.FAILED -> StatusBanner(text = labels.failed, icon = Icons.Rounded.ErrorOutline, tone = StatusTone.DANGER, politeLiveRegion = true)
                 null -> Unit
             }
             HorizontalDivider(color = semantic.borderSubtle)
@@ -361,7 +360,32 @@ fun NotificationsTelegramScreen(
                 TelegramRouteState.UNAVAILABLE, TelegramRouteState.DISABLED -> {
                     when {
                         config == null -> {
-                            Text(labels.needsVerifiedHook)
+                            var showSetupGuide by remember { mutableStateOf(false) }
+                            if (showSetupGuide) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { showSetupGuide = false },
+                                    title = { Text(if (isIndonesian) "Panduan penyiapan Telegram" else "Telegram setup guide") },
+                                    text = { Text(labels.needsVerifiedHook) },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton(onClick = { showSetupGuide = false }) {
+                                            Text(labels.close)
+                                        }
+                                    },
+                                )
+                            }
+                            Text(
+                                text = if (isIndonesian) {
+                                    "Siapkan bot khusus dan telegram.json (izin 0600) di VPS, lalu periksa koneksinya."
+                                } else {
+                                    "Prepare a dedicated bot and telegram.json (0600) on the VPS, then check configuration."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.subtleText,
+                            )
+                            QuietTextButton(
+                                text = if (isIndonesian) "Buka panduan penyiapan" else "View setup guide",
+                                onClick = { showSetupGuide = true },
+                            )
                             SecondaryTonalButton(text = labels.check, onClick = onCheckSender)
                         }
                         config.enabled -> {
@@ -494,44 +518,60 @@ fun NotificationsTelegramScreen(
             }
         }
 
-        // Card 3: Optional VPS sender script generation with explicit consent
+        // Card 3: Optional VPS sender script generation with explicit consent (collapsed by default)
+        var showScriptCard by remember { mutableStateOf(false) }
         SurfaceCard {
-            Text(
-                text = labels.exportScriptHeading,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Text(
-                text = labels.exportScriptNote,
-                style = MaterialTheme.typography.bodyMedium,
-                color = semantic.subtleText,
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
             ) {
-                Checkbox(
-                    checked = scriptConsentChecked,
-                    onCheckedChange = { scriptConsentChecked = it },
-                )
                 Text(
-                    text = labels.exportScriptConsent,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = labels.exportScriptHeading,
+                    style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
+                androidx.compose.material3.TextButton(onClick = { showScriptCard = !showScriptCard }) {
+                    Text(
+                        if (showScriptCard) (if (isIndonesian) "Tutup" else "Hide")
+                        else (if (isIndonesian) "Buka" else "Show"),
+                    )
+                }
             }
-            SecondaryTonalButton(
-                text = labels.exportScriptButton,
-                enabled = scriptConsentChecked,
-                onClick = { onExportSenderScript(true) },
-            )
-            val preview = state.lastExportedScriptPreview
-            if (preview != null) {
-                CodeBlock(
-                    label = labels.senderConfigLabel,
-                    text = preview,
-                    scrollableHorizontally = true,
+            if (showScriptCard) {
+                Text(
+                    text = labels.exportScriptNote,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = semantic.subtleText,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                ) {
+                    Checkbox(
+                        checked = scriptConsentChecked,
+                        onCheckedChange = { scriptConsentChecked = it },
+                    )
+                    Text(
+                        text = labels.exportScriptConsent,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SecondaryTonalButton(
+                    text = labels.exportScriptButton,
+                    enabled = scriptConsentChecked,
+                    onClick = { onExportSenderScript(true) },
+                )
+                val preview = state.lastExportedScriptPreview
+                if (preview != null) {
+                    CodeBlock(
+                        label = labels.senderConfigLabel,
+                        text = preview,
+                        scrollableHorizontally = true,
+                    )
+                }
             }
         }
     }

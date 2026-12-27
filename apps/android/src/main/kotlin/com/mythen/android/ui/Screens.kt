@@ -1265,7 +1265,7 @@ fun SettingsHelpScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = semantic.subtleText,
                     )
-                    PrimaryButton(
+                    SecondaryTonalButton(
                         text = strings.openBackupRestore,
                         icon = Icons.Rounded.Lock,
                         onClick = onOpenBackupRestore,

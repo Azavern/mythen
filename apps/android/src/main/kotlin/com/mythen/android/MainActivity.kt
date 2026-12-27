@@ -955,13 +955,7 @@ class MainActivity : ComponentActivity() {
                                                         specs = agentState.specs,
                                                         routes = agentState.routes,
                                                         labels = agentLabels,
-                                                        onBack = {
-                                                            if (workspaceServers.size > 1) {
-                                                                showHostPickerForTab = MainNavTab.AGENTS
-                                                            } else {
-                                                                selectedTab = MainNavTab.SESSIONS
-                                                            }
-                                                        },
+                                                        onBack = null,
                                                         onOpenTerminalForTool = { tool ->
                                                             val label = agentController.state.specs
                                                                 .firstOrNull { it.tool == tool }?.displayName ?: tool.name
@@ -1242,9 +1236,16 @@ class MainActivity : ComponentActivity() {
                                                             showNotificationsScreen = true
                                                         },
                                                         retentionSection = {
+                                                            val friendlyStoreNames = buildMap {
+                                                                put(DEVICE_STORE_ID, if (useIndonesian) "Perangkat ini" else "This device")
+                                                                sshState.profiles.forEach { p ->
+                                                                    put("$VPS_STORE_PREFIX${p.profile.id}", p.profile.label)
+                                                                }
+                                                            }
                                                             RetentionCleanupSection(
                                                                 state = recoveryState,
                                                                 isIndonesian = useIndonesian,
+                                                                storeDisplayNames = friendlyStoreNames,
                                                                 onSelectStore = { storeId ->
                                                                     recoveryController.selectStore(storeId)
                                                                     refreshStoreConnectivityAndCandidates(storeId)

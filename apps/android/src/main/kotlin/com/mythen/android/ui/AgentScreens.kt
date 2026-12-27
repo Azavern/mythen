@@ -171,7 +171,7 @@ internal fun ProviderCliGuideScreen(
     specs: List<CliCapabilitySpec>,
     routes: List<CliRouteState>,
     labels: AgentLabels,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onOpenTerminalForTool: (CliTool) -> Unit,
     onMarkLoginDone: (CliTool) -> Unit,
     onPrepareLiveTest: (CliTool) -> LiveTestPreview?,
@@ -397,16 +397,12 @@ internal fun ProviderCliGuideScreen(
                         color = semantic.subtleText,
                     )
 
-                    CodeBlock(
-                        text = "${spec.checkBinaryCommand}\n${spec.interactiveCliCommand}",
-                        scrollableHorizontally = true,
-                    )
-
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
                     ) {
-                        if (spec.tool == CliTool.CODEX && isLiveMode) {
+                        val showCodexPrimary = spec.tool == CliTool.CODEX && isLiveMode
+                        if (showCodexPrimary) {
                             PrimaryButton(
                                 text = labels.openCodex,
                                 enabled = hostConnected && !discoveryInProgress,
@@ -415,24 +411,40 @@ internal fun ProviderCliGuideScreen(
                             )
                         }
                         if (tmuxAvailable && onOpenPersistentTmux != null) {
-                            PrimaryButton(
-                                text = labels.openPersistentTmux,
-                                onClick = { onOpenPersistentTmux(spec.tool) },
-                                icon = Icons.Rounded.Terminal,
-                            )
-                            SecondaryTonalButton(
+                            if (showCodexPrimary) {
+                                SecondaryTonalButton(
+                                    text = labels.openPersistentTmux,
+                                    onClick = { onOpenPersistentTmux(spec.tool) },
+                                    icon = Icons.Rounded.Terminal,
+                                )
+                            } else {
+                                PrimaryButton(
+                                    text = labels.openPersistentTmux,
+                                    onClick = { onOpenPersistentTmux(spec.tool) },
+                                    icon = Icons.Rounded.Terminal,
+                                )
+                            }
+                            QuietTextButton(
                                 text = labels.openTerminalSignIn,
                                 onClick = { onOpenTerminalForTool(spec.tool) },
                                 icon = Icons.Rounded.Terminal,
                             )
                         } else {
-                            PrimaryButton(
-                                text = labels.openTerminalSignIn,
-                                onClick = { onOpenTerminalForTool(spec.tool) },
-                                icon = Icons.Rounded.Terminal,
-                            )
-                            if (onOpenPersistentTmux != null) {
+                            if (showCodexPrimary) {
                                 SecondaryTonalButton(
+                                    text = labels.openTerminalSignIn,
+                                    onClick = { onOpenTerminalForTool(spec.tool) },
+                                    icon = Icons.Rounded.Terminal,
+                                )
+                            } else {
+                                PrimaryButton(
+                                    text = labels.openTerminalSignIn,
+                                    onClick = { onOpenTerminalForTool(spec.tool) },
+                                    icon = Icons.Rounded.Terminal,
+                                )
+                            }
+                            if (onOpenPersistentTmux != null) {
+                                QuietTextButton(
                                     text = labels.openPersistentTmux,
                                     onClick = { onOpenPersistentTmux(spec.tool) },
                                     icon = Icons.Rounded.Terminal,
@@ -520,6 +532,10 @@ internal fun ProviderCliGuideScreen(
                             )
                         }
                     }
+                    CodeBlock(
+                        text = "${infoSpec.checkBinaryCommand}\n${infoSpec.interactiveCliCommand}",
+                        scrollableHorizontally = true,
+                    )
                     SummaryRow(
                         label = labels.experimentLabel,
                         value = labels.experimentSummary(infoSpec),

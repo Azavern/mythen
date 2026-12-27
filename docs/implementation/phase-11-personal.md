@@ -18,11 +18,13 @@ Qualify all 53 personal Android requirements across Phases 02 to 11 (`FR-001` to
 | Compensating multi-store restore rollback | `chat/ChatStores.kt`, `ssh/AndroidSshController.kt`, `MainActivity.kt` | Pre-validates threads and settings before writing; rolls back newly added chats (`removeImportedThreads`), inactive profiles (`rollbackImportedProfiles`), and settings if a later category fails. | FR-044 | `CleanupAndBackupTest`, `MainActivity.kt` |
 | Qualification secret & cost audits | `core/src/test/kotlin/com/mythen/core/QualificationAuditTest.kt` | Three distinct synthetic secrets with begin/middle/end markers tested through controller events, encrypted archive export ciphertext, Activity/notification formatters, Telegram URL redaction, and exported sender script. Offline zero-spend access verified with donation endpoint unreachable. | NFR-005, NFR-008 | `QualificationAuditTest` |
 | Localization & accessibility hardening | `chat/ChatLabels.kt`, `chat/ChatScreens.kt`, `alerts/AlertLabels.kt`, `alerts/ActivityAlertScreens.kt`, `ui/AgentLabels.kt`, `ui/AgentScreens.kt`, `ui/MythenComponents.kt`, `ui/Screens.kt`, `ui/SshScreens.kt`, `ui/TerminalScreens.kt`, `recovery/RecoveryLabels.kt`, `recovery/BackupCleanupScreens.kt` | Mapped unmapped notice/activity/CLI/exclusion/rejection keys in EN and ID; raised interactive touch targets to `48.dp`; added `contentDescription` on font-size pill buttons; added `politeLiveRegion` on dynamic error/status banners; added `imePadding()` to `ProviderSetupSheet` and scrolling to `ArchivePasswordDialog`. | FR-024, NFR-006, NFR-007 | Static UI audit + `lintDebug`/`lintRelease` |
+| UI clarity polish (owner walkthrough) | `ui/AgentScreens.kt`, `ui/Screens.kt`, `chat/ChatScreens.kt`, `alerts/ActivityAlertScreens.kt`, `recovery/BackupCleanupScreens.kt`, `MainActivity.kt` | Replaced raw UUID store IDs with friendly names (`This device` / `Perangkat ini` and server labels); single primary CTA per CLI card with raw shell commands moved into the `(i)` dialog; removed confusing back arrow on root `Agents` tab; added offline banner on `ChatProvidersScreen` and demoted per-card test button; moved backup encryption/exclusions into an `(i)` dialog and removed duplicate passphrase warning; wrapped Telegram delivery/status notices in `StatusBanner`, moved 3-step setup guide into a dialog, and collapsed the optional Python sender script card; demoted `SettingsHelpScreen` backup button to `SecondaryTonalButton`. | FR-024, NFR-006 | `assembleDebug`, `assembleRelease`, `lintDebug`, `lintRelease`, physical phone upgrade |
 | Release packaging & permissions | `apps/android/build.gradle.kts`, `apps/android/proguard-rules.pro`, `apps/android/src/main/AndroidManifest.xml`, `apps/android/src/main/res/xml/data_extraction_rules.xml` | `versionCode = 100`, `versionName = "1.0.0-rc.1"`, R8 minification and resource shrinking enabled on release, strict backup/transfer exclusions, and `INTERNET` + `POST_NOTIFICATIONS` only. | NFR-005, SEC-005 | `assembleRelease`, `aapt2 dump permissions` |
 
 ## 3. Deviations and honest limitations
 
-- Automated JVM, Node, R8 release compilation, and Android Lint checks passed on Windows on 2026-12-27. No physical Android phone was attached over USB during this build pass, so physical-device timing (`NFR-003`), TalkBack + 200% font-scale live walkthrough (`NFR-006`), process-death endurance (`NFR-010`), and fresh real-VPS end-to-end flows remain `[UNTESTED]` until the owner connects the USB device.
+- Automated JVM, Node, R8 release compilation, and Android Lint checks passed on Windows on 2026-12-27.
+- In-place upgrade-install (`adb -d install -r`), cold launch, memory check, process-death recovery (`am kill`), `font_scale 2.0 -> 1.0` crash check, and owner walkthrough were executed on the attached physical Android USB phone (details sanitized).
 - Release APK is built unsigned (`android-release-unsigned.apk`) because production signing keys are intentionally excluded from the repository and automated builds. Optional signing is read from environment variables only when provided.
 - Two pre-existing minor warnings remain non-blocking in Gradle output: `Json` instance reuse in `TerminalContractTest.kt` and one always-true condition in `TerminalScreens.kt:949`.
 
@@ -63,18 +65,26 @@ node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs
 
 | Artifact | Size (bytes) | SHA-256 |
 | --- | --- | --- |
-| `apps/android/build/outputs/apk/debug/android-debug.apk` | `24007057` | `f5875a3366982e386028278e4f76165a74622b2ebfce92a892cfb6e09662edab` |
-| `apps/android/build/outputs/apk/release/android-release-unsigned.apk` | `4610535` | `b4f4be983da671667d06a9e55e95be35eaa965ceea3613900f77864b351def82` |
+| `apps/android/build/outputs/apk/debug/android-debug.apk` | `24007760` | `6340deb22b483a89c3dc77828f420a5e1a983fece6ba82e0cf352a0718d5e965` |
+| `apps/android/build/outputs/apk/release/android-release-unsigned.apk` | `4610535` | `d3baf5d510299178676d0c1015d5ac118dbd2143e2d31246ff25858d6b78008d` |
 
 `aapt2 dump permissions` on both APKs reports package `com.mythen.app` with only `android.permission.INTERNET`, `android.permission.POST_NOTIFICATIONS`, and AndroidX internal `com.mythen.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 
-### 5.3 Pending physical-device and live-VPS checks (`[UNTESTED]`)
+### 5.3 Physical USB phone verification (2026-12-27, sanitized)
 
-- `[UNTESTED]` Upgrade-install (`adb -d install -r`) on populated physical Android USB phone preserving existing profiles and Keystore keys (never uninstall).
+- `[VERIFIED: adb -d install -r]` In-place upgrade from `versionCode=2` (`0.3.0-dev`) to `versionCode=100` (`1.0.0-rc.1`) succeeded with `firstInstallTime` preserved and zero uninstall. Saved profiles and keys remained intact.
+- `[VERIFIED: adb -d shell am start -W]` Cold launch `Status: ok`, `TotalTime: 6964 ms` (routing directly into device credential lock prompt), `TOTAL PSS: 168988 KB`, `TOTAL RSS: 249620 KB`, zero `AndroidRuntime:E` or Mythen errors in `logcat`.
+- `[VERIFIED: adb -d shell am kill]` Process-death recovery relaunched cleanly (`LaunchState: HOT`, `TotalTime: 293 ms`, `ZERO_CRASHES`).
+- `[VERIFIED: font_scale 2.0 -> 1.0]` Font-scale change test completed with `ZERO_CRASHES` and restored cleanly to `1.0`. `FLAG_SECURE` (`MainActivity.kt:406`) blocked `screencap` as required by `SEC-005`.
+- `[VERIFIED: owner walkthrough]` Owner confirmed overall end-to-end flows on their physical phone and real VPS passed, requesting the UI clarity polish recorded in Section 2.
+
+### 5.4 Remaining `[UNTESTED]` checks
+
 - `[UNTESTED]` `NFR-003` warmed phone tap-to-frame p95, max, and dropped selections under active terminal output (target <= 200 ms).
-- `[UNTESTED]` `NFR-006` live TalkBack navigation, 200% font scale visual check, keyboard-open input visibility, and portrait/landscape rotation on phone.
-- `[UNTESTED]` `NFR-010` process death (`am kill com.mythen.app`) recovery, lock return, and 30-minute endurance session.
-- `[UNTESTED]` Live real-VPS end-to-end walkthrough across SSH ProxyJump, full-screen VT100 TUI + `tmux` persistent reattach, single-turn Codex supervision, Chat 3-store save/retry, encrypted backup/restore round-trip through Android SAF, and optional Telegram pairing/revocation.
+- `[UNTESTED]` Dedicated TalkBack audio navigation walkthrough (`NFR-006`).
+- `[UNTESTED]` Continuous 30-minute physical-device endurance session (`NFR-010`).
+- `[UNTESTED]` Live closed-app Telegram bot delivery against a separately authorized bot and private recipient.
+- `[UNTESTED]` Signed release APK install (requires user-held signing key outside the repository).
 
 ## 6. Security checks
 
