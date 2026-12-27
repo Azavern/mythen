@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
 import com.mythen.android.agent.AgentScreenState
 import com.mythen.android.agent.AndroidAgentController
 import com.mythen.android.alerts.ActivityScreen
@@ -796,11 +798,11 @@ class MainActivity : ComponentActivity() {
                         }
 
                         else -> {
-                            Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.fillMaxSize()) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
+                                        .fillMaxSize()
+                                        .padding(bottom = if (showBottomNavigationBar) 80.dp else 0.dp)
                                         .consumeWindowInsets(NavigationBarDefaults.windowInsets),
                                 ) {
                                     when (selectedTab) {
@@ -1304,6 +1306,7 @@ class MainActivity : ComponentActivity() {
 
                                 if (showBottomNavigationBar) {
                                     MythenBottomNavigationBar(
+                                        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter),
                                         selectedTab = selectedTab,
                                         strings = strings,
                                         attentionActivityCount = attentionActivityCount,

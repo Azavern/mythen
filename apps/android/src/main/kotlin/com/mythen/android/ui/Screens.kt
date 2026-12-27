@@ -2,6 +2,10 @@ package com.mythen.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -77,7 +82,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected as semanticsSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -111,65 +118,103 @@ fun MythenBottomNavigationBar(
 ) {
     val scheme = MaterialTheme.colorScheme
     val semantic = MythenThemeDefaults.semanticColors
-    val itemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = scheme.primary,
-        selectedTextColor = scheme.primary,
-        indicatorColor = semantic.accentContainer,
-        unselectedIconColor = semantic.subtleText,
-        unselectedTextColor = semantic.subtleText,
-    )
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        HorizontalDivider(color = semantic.borderSubtle, thickness = 1.dp)
-        NavigationBar(
-            containerColor = scheme.surfaceContainer,
-            tonalElevation = 0.dp,
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+            border = BorderStroke(1.dp, semantic.borderSubtle),
+            shadowElevation = 10.dp,
+            tonalElevation = 2.dp,
         ) {
-            MainNavTab.entries.forEach { tab ->
-                val (label, icon) = when (tab) {
-                    MainNavTab.SESSIONS -> strings.tabSessions to Icons.Rounded.Terminal
-                    MainNavTab.AGENTS -> strings.tabAgents to Icons.Rounded.Memory
-                    MainNavTab.CHAT -> strings.tabChat to Icons.Rounded.Forum
-                    MainNavTab.ACTIVITY -> strings.tabActivity to Icons.Rounded.Notifications
-                    MainNavTab.SETTINGS -> strings.tabSettings to Icons.Rounded.Settings
-                }
-                val selected = tab == selectedTab
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { onSelectTab(tab) },
-                    icon = {
-                        if (tab == MainNavTab.ACTIVITY && attentionActivityCount > 0) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(
-                                        containerColor = semantic.warning,
-                                        contentColor = scheme.surface,
-                                    ) {
-                                        Text(
-                                            text = if (attentionActivityCount > 99) "99+" else "$attentionActivityCount",
-                                            style = MaterialTheme.typography.labelSmall,
-                                        )
-                                    }
-                                },
-                            ) {
-                                Icon(imageVector = icon, contentDescription = null)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MainNavTab.entries.forEach { tab ->
+                    val (label, icon) = when (tab) {
+                        MainNavTab.SESSIONS -> strings.tabSessions to Icons.Rounded.Terminal
+                        MainNavTab.AGENTS -> strings.tabAgents to Icons.Rounded.Memory
+                        MainNavTab.CHAT -> strings.tabChat to Icons.Rounded.Forum
+                        MainNavTab.ACTIVITY -> strings.tabActivity to Icons.Rounded.Notifications
+                        MainNavTab.SETTINGS -> strings.tabSettings to Icons.Rounded.Settings
+                    }
+                    val isSelected = tab == selectedTab
+                    val tint = if (isSelected) scheme.primary else semantic.subtleText
+                    val pillColor = if (isSelected) semantic.accentContainer else Color.Transparent
+
+                    Surface(
+                        modifier = Modifier
+                            .heightIn(min = MythenSpacing.minTouch)
+                            .widthIn(min = MythenSpacing.minTouch)
+                            .clip(RoundedCornerShape(22.dp))
+                            .clickable(
+                                role = Role.Tab,
+                                onClickLabel = label,
+                                onClick = { onSelectTab(tab) },
+                            )
+                            .semantics {
+                                contentDescription = label
+                                semanticsSelected = isSelected
+                            },
+                        shape = RoundedCornerShape(22.dp),
+                        color = pillColor,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(
+                                horizontal = if (isSelected) 12.dp else 10.dp,
+                                vertical = 10.dp,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (tab == MainNavTab.ACTIVITY && attentionActivityCount > 0) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge(
+                                            containerColor = semantic.warning,
+                                            contentColor = scheme.surface,
+                                        ) {
+                                            Text(
+                                                text = if (attentionActivityCount > 99) "99+" else "$attentionActivityCount",
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Icon(imageVector = icon, contentDescription = null, tint = tint)
+                                }
+                            } else {
+                                Icon(imageVector = icon, contentDescription = null, tint = tint)
                             }
-                        } else {
-                            Icon(imageVector = icon, contentDescription = null)
+                            AnimatedVisibility(
+                                visible = isSelected,
+                                enter = fadeIn() + expandHorizontally(),
+                                exit = fadeOut() + shrinkHorizontally(),
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 104.dp),
+                                )
+                            }
                         }
-                    },
-                    label = {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    alwaysShowLabel = true,
-                    colors = itemColors,
-                )
+                    }
+                }
             }
         }
     }
