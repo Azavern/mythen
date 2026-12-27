@@ -85,7 +85,7 @@ class TerminalContractTest {
         val expected = root["expected"]!!.jsonObject
 
         for (layout in SessionLayout.entries) {
-            val manager = TerminalWorkspaceManager()
+            val manager = TerminalWorkspaceManager(captureFixtureJournal = true)
             manager.setLayout(layout)
 
             for (item in sessionsJson) {
@@ -323,8 +323,28 @@ class TerminalContractTest {
     }
 
     @Test
+    fun inputAuthorityAndPendingPasteCannotSurviveDetach() {
+        val manager = TerminalWorkspaceManager()
+        val target = identity("A1", "prof-a", "Host A", "Build")
+        manager.openSession(target)
+        manager.markActive("A1")
+        assertTrue(manager.isSelectedActive("A1"))
+        assertTrue(manager.queueAndSendInput("A1", "synthetic-secret") is SendResult.Accepted)
+        assertTrue(manager.snapshot().journal.isEmpty())
+        manager.requestPastePreview("A1", "another-secret")
+        manager.disconnectSession("A1")
+        manager.markActive("A1")
+        assertFalse(manager.isSelectedActive("A1"))
+        manager.openSession(target)
+        manager.markActive("A1")
+        assertTrue(manager.confirmPaste("A1") is SendResult.Refused)
+        manager.openSession(identity("B1", "prof-b", "Host B", "Build"))
+        assertFalse(manager.isSelectedActive("A1"))
+    }
+
+    @Test
     fun resizeBackpressureFrozenPasteAndReadOnlyRules() {
-        val manager = TerminalWorkspaceManager(maxQueuedBytesPerSession = 100)
+        val manager = TerminalWorkspaceManager(maxQueuedBytesPerSession = 100, captureFixtureJournal = true)
         manager.openSession(identity("A1", "prof-a", "Host A", "One"))
         manager.openSession(identity("B1", "prof-b", "Host B", "Two"))
         manager.markActive("A1")
@@ -519,5 +539,88 @@ class TerminalContractTest {
         // Missing session id is a safe no-op.
         val unchanged = manager.clearBuffer("missing")
         assertEquals("keep-me\n", unchanged.sessions.first { it.identity.sessionId == "B1" }.buffer.text)
+    }
+
+    @Test
+    fun vtEmulatorIntegratesWithWorkspaceManagerForTuiModesPasteResizeAndIsolation() {
+        val manager = TerminalWorkspaceManager()
+        manager.openSession(identity("A1", "prof-a", "Host A", "Codex"), initialSize = TerminalSize(40, 10))
+        manager.openSession(identity("B1", "prof-b", "Host B", "Shell"), initialSize = TerminalSize(40, 10))
+        manager.markActive("A1")
+        manager.markActive("B1")
+
+        manager.appendOutput("A1", "ops@host-a:~$ ")
+        manager.appendOutput("B1", "ops@host-b:~$ ")
+
+        // Enter full-screen TUI with DECCKM (?1) and bracketed paste (?2004) on A1 only.
+        manager.appendOutput(
+            "A1",
+            "\u001B[?1049h\u001B[?1h\u001B[?2004h\u001B[1;1H\u001B[36;1m╭─ Codex ─╮\u001B[0m" +
+                "\u001B]52;c;c2VjcmV0\u0007\u001B[6n",
+        )
+        // Stream multi-byte UTF-8 box/emoji bytes split across calls on A1.
+        val utf8Bytes = "\u001B[2;1H│ 🚀 Ready │".toByteArray(Charsets.UTF_8)
+        manager.appendOutputBytes("A1", utf8Bytes, 0, 7)
+        manager.appendOutputBytes("A1", utf8Bytes, 7, utf8Bytes.size - 7)
+
+        // Query traps produce zero outbound response bytes.
+        assertEquals(0, manager.drainTerminalResponses("A1").size)
+
+        // SpecialKey.UP honours DECCKM on A1 (ESC O A) while B1 stays normal CSI (ESC [ A).
+        assertEquals(
+            SendResult.Accepted("\u001BOA".toByteArray(Charsets.US_ASCII)),
+            manager.sendSpecialKey("A1", SpecialKey.UP),
+        )
+        assertEquals(
+            SendResult.Accepted("\u001B[A".toByteArray(Charsets.US_ASCII)),
+            manager.sendSpecialKey("B1", SpecialKey.UP),
+        )
+
+        // Extended TUI keys (PgUp, PgDn, Alt+key, Ctrl+A..Z).
+        assertEquals(
+            SendResult.Accepted("\u001B[5~".toByteArray(Charsets.US_ASCII)),
+            manager.sendVtKey("A1", VtKey.PAGE_UP),
+        )
+        assertEquals(
+            SendResult.Accepted(byteArrayOf(0x1B, 'x'.code.toByte())),
+            manager.sendModifiedChar("A1", 'x'.code, VtModifiers.ALT),
+        )
+        assertEquals(
+            SendResult.Accepted(byteArrayOf(0x01)),
+            manager.sendModifiedChar("A1", 'a'.code, VtModifiers.CTRL),
+        )
+
+        // Confirming paste on A1 wraps in bracketed paste markers and strips embedded ESC[201~.
+        manager.selectSession("A1")
+        manager.requestPastePreview("A1", "first\u001B[201~\nsecond")
+        assertEquals(
+            SendResult.Accepted("\u001B[200~first\nsecond\u001B[201~".toByteArray(Charsets.UTF_8)),
+            manager.confirmPaste("A1"),
+        )
+
+        val snapDuringTui = manager.snapshot()
+        val a1Tui = snapDuringTui.sessions.first { it.identity.sessionId == "A1" }
+        val b1Shell = snapDuringTui.sessions.first { it.identity.sessionId == "B1" }
+        assertTrue(a1Tui.vtSnapshot.alternateScreen)
+        assertTrue(a1Tui.vtSnapshot.applicationCursorKeys)
+        assertTrue(a1Tui.vtSnapshot.bracketedPaste)
+        assertEquals(1, a1Tui.vtSnapshot.strippedClipboardRequests)
+        assertEquals("╭─ Codex ─╮\n│ 🚀 Ready │", a1Tui.vtSnapshot.screenText())
+        assertFalse(b1Shell.vtSnapshot.alternateScreen)
+        assertEquals("ops@host-b:~$", b1Shell.vtSnapshot.screenText())
+
+        // Resize updates VtEmulator dimensions; exiting alternate screen restores primary prompt.
+        assertEquals(TerminalSize(60, 18), manager.queueResize("A1", 60, 18))
+        manager.appendOutput("A1", "\u001B[?2004l\u001B[?1l\u001B[?1049l")
+        val afterExit = manager.snapshot().sessions.first { it.identity.sessionId == "A1" }.vtSnapshot
+        assertEquals(60, afterExit.cols)
+        assertEquals(18, afterExit.rows)
+        assertFalse(afterExit.alternateScreen)
+        assertEquals("ops@host-a:~$", afterExit.screenText())
+
+        // clearBuffer blanks primary vtSnapshot and preserves SEC-007 clipboard counters.
+        val afterClear = manager.clearBuffer("A1").sessions.first { it.identity.sessionId == "A1" }.vtSnapshot
+        assertEquals("", afterClear.screenText())
+        assertEquals(1, afterClear.strippedClipboardRequests)
     }
 }

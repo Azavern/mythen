@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +33,11 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
@@ -42,13 +45,19 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -84,6 +93,88 @@ import com.mythen.core.RecoveryAction
 import com.mythen.core.RedactedEvent
 import com.mythen.core.UiState
 
+enum class MainNavTab {
+    SESSIONS,
+    AGENTS,
+    CHAT,
+    ACTIVITY,
+    SETTINGS,
+}
+
+@Composable
+fun MythenBottomNavigationBar(
+    selectedTab: MainNavTab,
+    strings: MythenStrings,
+    onSelectTab: (MainNavTab) -> Unit,
+    modifier: Modifier = Modifier,
+    attentionActivityCount: Int = 0,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val semantic = MythenThemeDefaults.semanticColors
+    val itemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = scheme.primary,
+        selectedTextColor = scheme.primary,
+        indicatorColor = semantic.accentContainer,
+        unselectedIconColor = semantic.subtleText,
+        unselectedTextColor = semantic.subtleText,
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(color = semantic.borderSubtle, thickness = 1.dp)
+        NavigationBar(
+            containerColor = scheme.surfaceContainer,
+            tonalElevation = 0.dp,
+        ) {
+            MainNavTab.entries.forEach { tab ->
+                val (label, icon) = when (tab) {
+                    MainNavTab.SESSIONS -> strings.tabSessions to Icons.Rounded.Terminal
+                    MainNavTab.AGENTS -> strings.tabAgents to Icons.Rounded.Memory
+                    MainNavTab.CHAT -> strings.tabChat to Icons.Rounded.Forum
+                    MainNavTab.ACTIVITY -> strings.tabActivity to Icons.Rounded.Notifications
+                    MainNavTab.SETTINGS -> strings.tabSettings to Icons.Rounded.Settings
+                }
+                val selected = tab == selectedTab
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelectTab(tab) },
+                    icon = {
+                        if (tab == MainNavTab.ACTIVITY && attentionActivityCount > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(
+                                        containerColor = semantic.warning,
+                                        contentColor = scheme.surface,
+                                    ) {
+                                        Text(
+                                            text = if (attentionActivityCount > 99) "99+" else "$attentionActivityCount",
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                },
+                            ) {
+                                Icon(imageVector = icon, contentDescription = null)
+                            }
+                        } else {
+                            Icon(imageVector = icon, contentDescription = null)
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    alwaysShowLabel = true,
+                    colors = itemColors,
+                )
+            }
+        }
+    }
+}
+
 data class WorkspaceServerItem(
     val id: String,
     val label: String,
@@ -92,6 +183,176 @@ data class WorkspaceServerItem(
     val statusIcon: ImageVector,
     val statusTone: StatusTone,
 )
+
+@Composable
+fun HostRequiredEmptyScreen(
+    title: String,
+    strings: MythenStrings,
+    onAddServer: () -> Unit,
+    onTrySimulation: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    MythenScaffold(
+        modifier = modifier,
+        title = title,
+        showDivider = true,
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+    ) {
+        SurfaceCard(
+            contentPadding = PaddingValues(
+                horizontal = MythenSpacing.lg,
+                vertical = MythenSpacing.xl,
+            ),
+            contentSpacing = MythenSpacing.md,
+        ) {
+            Text(
+                text = strings.noServerConfiguredTitle,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = strings.noServerConfiguredBody,
+                style = MaterialTheme.typography.bodyMedium,
+                color = semantic.subtleText,
+            )
+            PrimaryButton(
+                text = strings.addServer,
+                icon = Icons.Rounded.Add,
+                onClick = onAddServer,
+            )
+            SecondaryTonalButton(
+                text = strings.trySimulation,
+                icon = Icons.Rounded.Science,
+                onClick = onTrySimulation,
+            )
+        }
+    }
+}
+
+@Composable
+fun HostContextPickerScreen(
+    title: String,
+    strings: MythenStrings,
+    servers: List<WorkspaceServerItem>,
+    selectedServerId: String?,
+    onSelectServer: (String) -> Unit,
+    onAddServer: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = MythenThemeDefaults.semanticColors
+    val scheme = MaterialTheme.colorScheme
+    var revealedServerIds by rememberSaveable(
+        stateSaver = listSaver(
+            save = { it.toList() },
+            restore = { it.toSet() },
+        ),
+    ) { mutableStateOf(emptySet<String>()) }
+
+    val allServerIds = remember(servers) { servers.map { it.id }.toSet() }
+    val allHostsVisible = allServerIds.isNotEmpty() && allServerIds.all { it in revealedServerIds }
+
+    MythenScaffold(
+        modifier = modifier,
+        title = title,
+        onBack = onBack,
+        backLabel = strings.back,
+        showDivider = true,
+        contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+    ) {
+        Text(
+            text = strings.selectServerBody,
+            style = MaterialTheme.typography.bodyMedium,
+            color = semantic.subtleText,
+        )
+
+        SectionHeading(
+            title = strings.selectServerTitle,
+            trailing = {
+                if (servers.isNotEmpty()) {
+                    HostVisibilityToggleButton(
+                        visible = allHostsVisible,
+                        onToggle = {
+                            revealedServerIds = if (allHostsVisible) emptySet() else allServerIds
+                        },
+                        showLabel = strings.showAllHosts,
+                        hideLabel = strings.hideAllHosts,
+                    )
+                }
+            },
+        )
+
+        servers.forEach { server ->
+            val hostVisible = server.id in revealedServerIds
+            val isSelected = server.id == selectedServerId
+            SurfaceCard(
+                onClick = { onSelectServer(server.id) },
+                border = if (isSelected) BorderStroke(1.5.dp, scheme.primary) else null,
+                contentPadding = PaddingValues(MythenSpacing.lg),
+                contentSpacing = MythenSpacing.sm,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.md),
+                ) {
+                    Surface(
+                        modifier = Modifier.size(40.dp),
+                        shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                        color = semantic.accentContainer,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Dns,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = server.label,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        HostDestinationRow(
+                            destination = server.destination,
+                            visible = hostVisible,
+                            onToggle = {
+                                revealedServerIds = if (hostVisible) {
+                                    revealedServerIds - server.id
+                                } else {
+                                    revealedServerIds + server.id
+                                }
+                            },
+                            showLabel = strings.showHostAddress,
+                            hideLabel = strings.hideHostAddress,
+                        )
+                    }
+                }
+                StatusPill(
+                    text = server.statusText,
+                    icon = server.statusIcon,
+                    tone = server.statusTone,
+                )
+            }
+        }
+
+        SecondaryTonalButton(
+            text = strings.addServer,
+            icon = Icons.Rounded.Add,
+            onClick = onAddServer,
+        )
+    }
+}
 
 // UI-10: Lock screen masks all protected content and never approves pending consent.
 @Composable
@@ -135,6 +396,7 @@ fun LockScreen(
                 text = strings.lockStorageUnavailable,
                 icon = Icons.Rounded.ErrorOutline,
                 tone = StatusTone.DANGER,
+                politeLiveRegion = true,
                 modifier = Modifier.widthIn(max = 420.dp),
             )
         }
@@ -142,7 +404,7 @@ fun LockScreen(
         Spacer(modifier = Modifier.height(MythenSpacing.md))
 
         PrimaryButton(
-            text = strings.unlockButton,
+            text = if (deviceSecure) strings.unlockButton else strings.setupScreenLock,
             enabled = !state.storageUnavailable,
             onClick = onUnlockClick,
             modifier = Modifier.widthIn(max = 360.dp),
@@ -337,6 +599,7 @@ fun WorkspaceScreen(
     onSelectServer: (String) -> Unit = {},
     onTrySimulation: (() -> Unit)? = null,
     sessionSwitcher: (@Composable () -> Unit)? = null,
+    showTopSettingsAction: Boolean = true,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
     var draftExpanded by remember { mutableStateOf(state.liveSession.draftText.isNotEmpty()) }
@@ -367,12 +630,14 @@ fun WorkspaceScreen(
             }
         },
         actions = {
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = strings.openSettings,
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
+            if (showTopSettingsAction) {
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = strings.openSettings,
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
             }
         },
         contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.md),
@@ -880,7 +1145,7 @@ fun ConsentPreviewSheet(
     }
 }
 
-// UI-12: Settings, app lock, help/replay, free access, and expandable redacted event log.
+// UI-12: Settings, app lock, backup/restore, retention limits, notifications, help/replay, and redacted log.
 @Composable
 fun SettingsHelpScreen(
     state: UiState,
@@ -889,7 +1154,10 @@ fun SettingsHelpScreen(
     onSetLockEnabled: (Boolean) -> Unit,
     onSelectLockTimeout: (LockTimeout) -> Unit,
     onReplayTutorial: () -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    onOpenBackupRestore: (() -> Unit)? = null,
+    onOpenNotifications: (() -> Unit)? = null,
+    retentionSection: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
@@ -900,6 +1168,7 @@ fun SettingsHelpScreen(
         title = strings.settingsTitle,
         onBack = onBack,
         backLabel = strings.back,
+        showDivider = true,
         contentVerticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
     ) {
         // Language section
@@ -984,6 +1253,45 @@ fun SettingsHelpScreen(
                     )
                 }
             }
+        }
+
+        // Backup, restore, and notifications links (UI-15, UI-16)
+        if (onOpenBackupRestore != null || onOpenNotifications != null) {
+            SectionHeading(title = strings.dataAndAlertsSectionTitle)
+            SurfaceCard(contentSpacing = MythenSpacing.md) {
+                if (onOpenBackupRestore != null) {
+                    Text(
+                        text = strings.backupRestoreSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = semantic.subtleText,
+                    )
+                    PrimaryButton(
+                        text = strings.openBackupRestore,
+                        icon = Icons.Rounded.Lock,
+                        onClick = onOpenBackupRestore,
+                    )
+                }
+                if (onOpenBackupRestore != null && onOpenNotifications != null) {
+                    HorizontalDivider(color = semantic.borderSubtle)
+                }
+                if (onOpenNotifications != null) {
+                    Text(
+                        text = strings.notificationsSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = semantic.subtleText,
+                    )
+                    SecondaryTonalButton(
+                        text = strings.openNotificationsSettings,
+                        icon = Icons.Rounded.Notifications,
+                        onClick = onOpenNotifications,
+                    )
+                }
+            }
+        }
+
+        // Inline personal history retention & cleanup section (UI-12; flat, zero nested cards)
+        if (retentionSection != null) {
+            retentionSection()
         }
 
         // Help & replay section

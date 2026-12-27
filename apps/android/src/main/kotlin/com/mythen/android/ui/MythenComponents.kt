@@ -292,7 +292,7 @@ fun HostVisibilityToggleButton(
     val semantic = MythenThemeDefaults.semanticColors
     IconButton(
         onClick = onToggle,
-        modifier = modifier.size(40.dp),
+        modifier = modifier.size(MythenSpacing.minTouch),
     ) {
         Icon(
             imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
@@ -322,7 +322,7 @@ fun HostDestinationRow(
     ) {
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(MythenSpacing.minTouch)
                 .clip(CircleShape)
                 .clickable(
                     role = Role.Button,
@@ -775,7 +775,7 @@ fun <T> SegmentedChipRow(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 40.dp)
+                        .heightIn(min = MythenSpacing.minTouch)
                         .clip(RoundedCornerShape(8.dp))
                         .selectable(
                             selected = isSelected,
@@ -818,7 +818,7 @@ fun CompactToggleChip(
     val semantic = MythenThemeDefaults.semanticColors
     Surface(
         modifier = modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = MythenSpacing.minTouch)
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.RadioButton, onClick = onClick),
         shape = RoundedCornerShape(8.dp),

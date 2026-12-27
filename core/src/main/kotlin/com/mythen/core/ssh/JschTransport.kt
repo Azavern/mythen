@@ -1,21 +1,31 @@
 package com.mythen.core.ssh
 
+import com.jcraft.jsch.ChannelDirectTCPIP
 import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
+import com.jcraft.jsch.Identity
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UserAuthNone
 import com.jcraft.jsch.UserInfo
+import com.mythen.core.agent.LiveAgentTransport
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 // JSch instantiates this class reflectively to discover the server's auth methods.
 // A server accepting that request did not authenticate the selected credential.
@@ -56,8 +66,52 @@ private class HostCheck(
 
 class JschTransport : SshTransport {
     override fun probe(target: SshTarget, guard: SshGuard): HostPin {
+        return probeInternal(target, guard, socketFactory = null)
+    }
+
+    override fun probeThroughJump(
+        jumpConnection: SshConnection,
+        target: SshTarget,
+        guard: SshGuard,
+    ): HostPin {
+        guard.check()
+        if (!jumpConnection.active) throw SshFailure(SshProblem.UNREACHABLE)
+        val socketFactory = DirectTcpIpSocketFactory(jumpConnection)
+        return probeInternal(target, guard, socketFactory = socketFactory)
+    }
+
+    override fun connect(
+        target: SshTarget,
+        pin: HostPin,
+        auth: SshAuth,
+        guard: SshGuard,
+    ): SshConnection {
+        return connectInternal(target, pin, auth, guard, socketFactory = null)
+    }
+
+    override fun connectThroughJump(
+        jumpConnection: SshConnection,
+        target: SshTarget,
+        pin: HostPin,
+        auth: SshAuth,
+        guard: SshGuard,
+    ): SshConnection {
+        if (!jumpConnection.active) {
+            auth.close()
+            guard.check()
+            throw SshFailure(SshProblem.UNREACHABLE)
+        }
+        val socketFactory = DirectTcpIpSocketFactory(jumpConnection)
+        return connectInternal(target, pin, auth, guard, socketFactory = socketFactory)
+    }
+
+    private fun probeInternal(
+        target: SshTarget,
+        guard: SshGuard,
+        socketFactory: SocketFactory?,
+    ): HostPin {
         val verifier = HostCheck(null, guard)
-        val session = session(JSch(), target, verifier, guard)
+        val session = session(JSch(), target, verifier, guard, socketFactory)
         try {
             session.setConfig("PreferredAuthentications", "none")
             handshake(session, guard)
@@ -70,17 +124,18 @@ class JschTransport : SshTransport {
         throw SshFailure(SshProblem.UNSUPPORTED)
     }
 
-    override fun connect(
+    private fun connectInternal(
         target: SshTarget,
         pin: HostPin,
         auth: SshAuth,
         guard: SshGuard,
+        socketFactory: SocketFactory?,
     ): SshConnection {
         val client = JSch()
         val verifier = HostCheck(pin, guard)
         var pending: Session? = null
         try {
-            val session = session(client, target, verifier, guard)
+            val session = session(client, target, verifier, guard, socketFactory)
             pending = session
             // Prepend the pinned algorithm so multi-key servers negotiate the pinned host key.
             val configuredAlgorithms = session.getConfig("server_host_key")
@@ -113,23 +168,7 @@ class JschTransport : SshTransport {
                 }
                 is SshAuth.Imported -> {
                     session.setConfig("PreferredAuthentications", "publickey")
-                    if (validatePrivateKeyBoundary(auth.key) != KeyBoundaryStatus.OK) {
-                        throw SshFailure(SshProblem.INVALID_KEY)
-                    }
-                    val normalizedKey = normalizePrivateKeyPem(auth.key)
-                    try {
-                        client.addIdentity("profile", normalizedKey, null, auth.passphrase)
-                        val identity = client.identityRepository.identities.singleOrNull()
-                        if (identity == null || identity.isEncrypted || identity.publicKeyBlob == null) {
-                            throw SshFailure(SshProblem.INVALID_KEY)
-                        }
-                    } catch (failure: SshFailure) {
-                        throw failure
-                    } catch (_: Exception) {
-                        throw SshFailure(SshProblem.INVALID_KEY)
-                    } finally {
-                        normalizedKey.fill(0)
-                    }
+                    loadImportedIdentity(client, auth.key, auth.passphrase)
                 }
             }
             handshake(session, guard)
@@ -140,6 +179,7 @@ class JschTransport : SshTransport {
             val seen = verifier.observed
             if (seen != null && seen != pin) throw SshFailure(SshProblem.HOST_CHANGED, seen)
             if (failure is SshFailure) throw failure
+            failure.findSshFailure()?.let { throw it }
             throw SshFailure(SshProblem.UNREACHABLE)
         } finally {
             try {
@@ -156,9 +196,13 @@ class JschTransport : SshTransport {
         target: SshTarget,
         verifier: HostCheck,
         guard: SshGuard,
+        socketFactory: SocketFactory?,
     ): Session {
         guard.check()
         val session = client.getSession(target.account, target.normalizedHost, target.port)
+        if (socketFactory != null) {
+            session.setSocketFactory(socketFactory)
+        }
         guard.onCancel { session.disconnect() }
         guard.check()
         session.setHostKeyRepository(verifier)
@@ -182,12 +226,17 @@ class JschTransport : SshTransport {
             throw failure
         } catch (failure: Exception) {
             guard.check()
+            failure.findSshFailure()?.let { throw it }
             throw SshFailure(classifyHandshakeFailure(failure, hasHostKey = session.hostKey != null))
         }
     }
 
     companion object {
         init {
+            ensureBouncyCastleKeyConfig()
+        }
+
+        internal fun ensureBouncyCastleKeyConfig() {
             // Private-key parsing consults JSch's algorithm registry outside the session (LRN-001).
             JSch.setConfig("ssh-ed25519", "com.jcraft.jsch.bc.SignatureEd25519")
             JSch.setConfig("ssh-ed448", "com.jcraft.jsch.bc.SignatureEd448")
@@ -196,6 +245,51 @@ class JschTransport : SshTransport {
             JSch.setConfig("keypairgen_fromprivate.eddsa", "com.jcraft.jsch.bc.KeyPairGenEdDSA")
         }
     }
+}
+
+/**
+ * Loads and decrypts an imported OpenSSH/PEM private key into [client], rejecting malformed keys,
+ * missing passphrases, or wrong passphrases with [SshProblem.INVALID_KEY] and zeroing temporary
+ * key and passphrase copies before returning.
+ */
+internal fun loadImportedIdentity(
+    client: JSch,
+    rawKey: ByteArray,
+    passphrase: ByteArray?,
+): Identity {
+    JschTransport.ensureBouncyCastleKeyConfig()
+    if (validatePrivateKeyBoundary(rawKey) != KeyBoundaryStatus.OK) {
+        throw SshFailure(SshProblem.INVALID_KEY)
+    }
+    val normalizedKey = normalizePrivateKeyPem(rawKey)
+    val passphraseCopy = passphrase?.copyOf()
+    try {
+        client.addIdentity("profile", normalizedKey, null, passphraseCopy)
+        val identity = client.identityRepository.identities.singleOrNull()
+        if (identity == null || identity.isEncrypted || identity.publicKeyBlob == null) {
+            client.removeAllIdentity()
+            throw SshFailure(SshProblem.INVALID_KEY)
+        }
+        return identity
+    } catch (failure: SshFailure) {
+        throw failure
+    } catch (_: Exception) {
+        client.removeAllIdentity()
+        throw SshFailure(SshProblem.INVALID_KEY)
+    } finally {
+        normalizedKey.fill(0)
+        passphraseCopy?.fill(0)
+    }
+}
+
+private fun Throwable.findSshFailure(): SshFailure? {
+    var current: Throwable? = this
+    val visited = mutableSetOf<Throwable>()
+    while (current != null && visited.add(current)) {
+        if (current is SshFailure) return current
+        current = current.cause
+    }
+    return null
 }
 
 private fun Throwable.hasCause(predicate: (Throwable) -> Boolean): Boolean {
@@ -340,18 +434,34 @@ private class VerifiedConnection(
         }
     }
 
+    override fun openTerminal(cols: Int, rows: Int): TerminalChannel = openPty(null, cols, rows)
+
+    override fun openPtyCommand(command: String, cols: Int, rows: Int): TerminalChannel =
+        openPty(command, cols, rows)
+
     @Synchronized
-    override fun openTerminal(cols: Int, rows: Int): TerminalChannel {
+    private fun openPty(command: String?, cols: Int, rows: Int): TerminalChannel {
         if (!active) throw SshFailure(SshProblem.UNREACHABLE)
         val safeCols = cols.coerceIn(MIN_PTY_COLS, MAX_PTY_COLS)
         val safeRows = rows.coerceIn(MIN_PTY_ROWS, MAX_PTY_ROWS)
-        var channel: ChannelShell? = null
+        var channel: com.jcraft.jsch.Channel? = null
         try {
-            val shell = session.openChannel("shell") as ChannelShell
+            val shell = session.openChannel(if (command == null) "shell" else "exec")
             channel = shell
-            shell.setPty(true)
-            shell.setPtyType("xterm-256color")
-            shell.setPtySize(safeCols, safeRows, 0, 0)
+            when (shell) {
+                is ChannelShell -> {
+                    shell.setPty(true)
+                    shell.setPtyType("xterm-256color")
+                    shell.setPtySize(safeCols, safeRows, 0, 0)
+                }
+                is ChannelExec -> {
+                    shell.setCommand(requireNotNull(command))
+                    shell.setPty(true)
+                    shell.setPtyType("xterm-256color")
+                    shell.setPtySize(safeCols, safeRows, 0, 0)
+                }
+                else -> throw SshFailure(SshProblem.UNSUPPORTED)
+            }
             val stdout = shell.inputStream
             val stdin = shell.outputStream
             shell.connect(5_000)
@@ -390,7 +500,10 @@ private class VerifiedConnection(
                     val boundedCols = cols.coerceIn(MIN_PTY_COLS, MAX_PTY_COLS)
                     val boundedRows = rows.coerceIn(MIN_PTY_ROWS, MAX_PTY_ROWS)
                     try {
-                        shell.setPtySize(boundedCols, boundedRows, 0, 0)
+                        when (shell) {
+                            is ChannelShell -> shell.setPtySize(boundedCols, boundedRows, 0, 0)
+                            is ChannelExec -> shell.setPtySize(boundedCols, boundedRows, 0, 0)
+                        }
                     } catch (_: Exception) {
                         // Channel may have closed concurrently while resizing.
                     }
@@ -420,11 +533,380 @@ private class VerifiedConnection(
         }
     }
 
+    override fun openCodexChannel(): LiveAgentTransport {
+        if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+        var pending: ChannelExec? = null
+        try {
+            val exec = session.openChannel("exec") as ChannelExec
+            pending = exec
+            exec.setCommand("codex app-server --listen stdio://")
+            exec.setPty(false)
+            exec.setInputStream(null)
+            // stderr must never share the decision stream or wait for a diagnostics consumer.
+            exec.setErrStream(object : OutputStream() {
+                override fun write(b: Int) = Unit
+                override fun write(b: ByteArray, off: Int, len: Int) = Unit
+            }, true)
+            val stream = CodexStdio(
+                stdin = exec.outputStream,
+                connected = { active && exec.isConnected && !exec.isClosed },
+                disconnect = { exec.disconnect() },
+            )
+            exec.setOutputStream(stream.stdout)
+            runWithDeadline(10_000L, { exec.disconnect() }) { exec.connect(10_000) }
+            if (!stream.active) throw SshFailure(SshProblem.UNREACHABLE)
+            pending = null
+            return stream
+        } catch (failure: SshFailure) {
+            throw failure
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw SshFailure(SshProblem.CANCELLED)
+        } catch (_: Exception) {
+            throw SshFailure(if (active) SshProblem.SHELL_DENIED else SshProblem.UNREACHABLE)
+        } finally {
+            runCatching { pending?.disconnect() }
+        }
+    }
+
+    override fun execCommand(
+        command: String,
+        stdin: ByteArray?,
+        timeoutMs: Long,
+        maxOutputBytes: Int,
+    ): ExecResult {
+        require(command.isNotBlank()) { "command must not be blank" }
+        require(timeoutMs > 0L) { "timeoutMs must be positive" }
+        require(maxOutputBytes > 0) { "maxOutputBytes must be positive" }
+        if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+
+        var channel: ChannelExec? = null
+        try {
+            val exec = session.openChannel("exec") as ChannelExec
+            channel = exec
+            // Non-PTY execution channel: caller passes fixed command with zero untrusted interpolation.
+            exec.setPty(false)
+            exec.setCommand(command)
+            exec.setInputStream(null)
+
+            val stdoutStream = exec.inputStream
+            val stderrStream = exec.errStream
+            val stdinStream = exec.outputStream
+
+            return runWithDeadline(
+                timeoutMs = timeoutMs,
+                onTimeout = { runCatching { exec.disconnect() } },
+            ) {
+                val connectTimeout = timeoutMs.coerceAtMost(10_000L).toInt().coerceAtLeast(1)
+                exec.connect(connectTimeout)
+                if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+
+                val stdinError = AtomicReference<Throwable?>(null)
+                val stdinThread = if (stdin != null && stdin.isNotEmpty()) {
+                    Thread({
+                        try {
+                            stdinStream.write(stdin)
+                            stdinStream.flush()
+                        } catch (error: Throwable) {
+                            stdinError.set(error)
+                        } finally {
+                            runCatching { stdinStream.close() }
+                        }
+                    }, "ssh-exec-stdin").apply {
+                        isDaemon = true
+                        start()
+                    }
+                } else {
+                    runCatching { stdinStream.close() }
+                    null
+                }
+
+                val captured = collectBoundedStreams(stdoutStream, stderrStream, maxOutputBytes)
+                stdinThread?.join(timeoutMs.coerceAtMost(5_000L))
+                stdinError.get()?.let { error ->
+                    if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+                    if (error is IOException && !exec.isClosed && exec.exitStatus < 0) {
+                        throw SshFailure(SshProblem.UNREACHABLE)
+                    }
+                }
+
+                while (active && !exec.isClosed && exec.exitStatus < 0) {
+                    Thread.sleep(10)
+                }
+                if (!active && !exec.isClosed && exec.exitStatus < 0) {
+                    throw SshFailure(SshProblem.UNREACHABLE)
+                }
+                ExecResult(
+                    exitCode = exec.exitStatus,
+                    stdout = captured.stdout,
+                    stderr = captured.stderr,
+                    truncated = captured.truncated,
+                )
+            }
+        } catch (failure: SshFailure) {
+            throw failure
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw SshFailure(SshProblem.CANCELLED)
+        } catch (_: Exception) {
+            throw SshFailure(if (active) SshProblem.SHELL_DENIED else SshProblem.UNREACHABLE)
+        } finally {
+            runCatching { channel?.disconnect() }
+        }
+    }
+
+    override fun openDirectTcpIp(
+        remoteHost: String,
+        remotePort: Int,
+        timeoutMs: Long,
+    ): TunnelStreams {
+        require(timeoutMs > 0L) { "timeoutMs must be positive" }
+        val normalizedHost = normalizeSshHost(remoteHost)
+        if (!isValidSshHost(normalizedHost) || remotePort !in 1..65535) {
+            throw SshFailure(SshProblem.INVALID_TARGET)
+        }
+        if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+
+        var channel: ChannelDirectTCPIP? = null
+        try {
+            val direct = session.openChannel("direct-tcpip") as ChannelDirectTCPIP
+            channel = direct
+            direct.setHost(normalizedHost)
+            direct.setPort(remotePort)
+            direct.setOrgIPAddress("127.0.0.1")
+            direct.setOrgPort(0)
+            // Retrieve channel streams before connect() so ChannelDirectTCPIP opens synchronously.
+            val input = direct.inputStream
+            val output = direct.outputStream
+
+            runWithDeadline(
+                timeoutMs = timeoutMs,
+                onTimeout = { runCatching { direct.disconnect() } },
+            ) {
+                val connectTimeout = timeoutMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(1)
+                direct.connect(connectTimeout)
+            }
+            if (!active || !direct.isConnected) {
+                direct.disconnect()
+                throw SshFailure(SshProblem.UNREACHABLE)
+            }
+            channel = null
+            return DirectTcpIpStreams(session, direct, input, output)
+        } catch (failure: SshFailure) {
+            runCatching { channel?.disconnect() }
+            throw failure
+        } catch (_: Exception) {
+            runCatching { channel?.disconnect() }
+            throw SshFailure(SshProblem.UNREACHABLE)
+        }
+    }
+
     private companion object {
         const val MIN_PTY_COLS = 20
         const val MAX_PTY_COLS = 500
         const val MIN_PTY_ROWS = 5
         const val MAX_PTY_ROWS = 200
+    }
+}
+
+/**
+ * JSch delivers stdout on the shared SSH session reader. Never wait there for a consumer:
+ * overload terminates this run instead of blocking other channels or silently dropping a decision.
+ * A single protocol reader validates JSON and the current thread, turn and request above this layer.
+ */
+internal class CodexStdio(
+    private val stdin: OutputStream,
+    private val connected: () -> Boolean,
+    private val disconnect: () -> Unit,
+) : LiveAgentTransport {
+    private val closed = AtomicBoolean()
+    private val writer = Any()
+    private val eof = ByteArray(0)
+    private val frames = ArrayBlockingQueue<ByteArray>(1025) // one slot reserved for EOF
+    private val queuedBytes = AtomicInteger()
+    @Volatile private var ended = false
+    @Volatile private var invalid = false
+    override val active: Boolean get() = !closed.get() && !ended && connected()
+
+    val stdout: OutputStream = object : OutputStream() {
+        private val line = ByteArrayOutputStream()
+        private var cr = false
+
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+        @Synchronized
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (closed.get() || ended) return
+            for (i in off until off + len) {
+                val byte = b[i].toInt() and 255
+                when {
+                    byte == 10 -> {
+                        cr = false
+                        if (line.size() == 0 || frames.remainingCapacity() <= 1 ||
+                            queuedBytes.addAndGet(line.size()) > 2 * MAX_FRAME
+                        ) return fail()
+                        frames.offer(line.toByteArray())
+                        line.reset()
+                    }
+                    cr -> return fail()
+                    byte == 13 -> cr = true
+                    (byte < 32 && byte != 9) || line.size() == MAX_FRAME -> return fail()
+                    else -> line.write(byte)
+                }
+            }
+        }
+
+        private fun fail() {
+            invalid = true
+            ended = true
+            frames.clear()
+            frames.offer(eof)
+        }
+
+        @Synchronized
+        override fun close() {
+            if (ended) return
+            if (line.size() > 0 || cr) return fail()
+            ended = true
+            frames.offer(eof)
+        }
+    }
+
+    override fun readLine(): String? {
+        if (closed.get()) return null
+        try {
+            val frame = frames.take()
+            if (invalid) throw IOException()
+            if (frame === eof || closed.get()) {
+                close()
+                return null
+            }
+            queuedBytes.addAndGet(-frame.size)
+            return frame.decodeToString(throwOnInvalidSequence = true)
+        } catch (failure: Exception) {
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
+            close()
+            throw IOException("Invalid or interrupted Codex frame")
+        }
+    }
+
+    override fun writeLine(jsonLine: String) = synchronized(writer) {
+        try {
+            if (!active || jsonLine.length !in 1..MAX_FRAME ||
+                jsonLine.any { it < ' ' && it != '\t' }
+            ) throw IOException()
+            val bytes = jsonLine.encodeToByteArray(throwOnInvalidSequence = true)
+            if (bytes.size > MAX_FRAME) throw IOException()
+            runWithDeadline(15_000L, { close() }) {
+                if (!active) throw IOException()
+                stdin.write(bytes)
+                stdin.write(10)
+                stdin.flush()
+            }
+        } catch (_: Exception) {
+            // The peer might already have received bytes. Nothing here retries or reattaches.
+            close()
+            throw IOException("Codex write unconfirmed")
+        }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        synchronized(stdout) {
+            frames.clear()
+            frames.offer(eof)
+        }
+        runCatching { disconnect() }
+    }
+
+    private companion object {
+        const val MAX_FRAME = 1024 * 1024
+    }
+}
+
+private class DirectTcpIpStreams(
+    private val session: Session,
+    private val channel: ChannelDirectTCPIP,
+    override val inputStream: InputStream,
+    override val outputStream: OutputStream,
+) : TunnelStreams {
+    @Volatile
+    private var closed = false
+
+    override val active: Boolean
+        get() = !closed && session.isConnected && channel.isConnected
+
+    override fun close() {
+        closed = true
+        runCatching { outputStream.close() }
+        runCatching { inputStream.close() }
+        runCatching { channel.disconnect() }
+    }
+}
+
+internal data class CapturedStreams(
+    val stdout: ByteArray,
+    val stderr: ByteArray,
+    val truncated: Boolean,
+)
+
+/**
+ * Concurrently drains [stdoutStream] and [stderrStream] while enforcing a shared [maxOutputBytes]
+ * retention ceiling across both streams to avoid channel window deadlocks and unbounded memory use.
+ */
+internal fun collectBoundedStreams(
+    stdoutStream: InputStream,
+    stderrStream: InputStream,
+    maxOutputBytes: Int,
+): CapturedStreams {
+    require(maxOutputBytes > 0) { "maxOutputBytes must be positive" }
+    val remaining = AtomicInteger(maxOutputBytes)
+    val truncated = AtomicBoolean(false)
+    val stdoutBuf = ByteArrayOutputStream()
+    val stderrBuf = ByteArrayOutputStream()
+
+    fun drain(stream: InputStream, dest: ByteArrayOutputStream) {
+        val scratch = ByteArray(4096)
+        while (true) {
+            val count = try {
+                stream.read(scratch)
+            } catch (_: IOException) {
+                -1
+            }
+            if (count < 0) break
+            if (count == 0) continue
+            val allowed = reserveBudget(remaining, count)
+            if (allowed > 0) {
+                dest.write(scratch, 0, allowed)
+            }
+            if (allowed < count) {
+                truncated.set(true)
+            }
+        }
+    }
+
+    val stderrThread = Thread({ drain(stderrStream, stderrBuf) }, "ssh-exec-stderr").apply {
+        isDaemon = true
+        start()
+    }
+    try {
+        drain(stdoutStream, stdoutBuf)
+    } finally {
+        stderrThread.join()
+    }
+    return CapturedStreams(
+        stdout = stdoutBuf.toByteArray(),
+        stderr = stderrBuf.toByteArray(),
+        truncated = truncated.get(),
+    )
+}
+
+private fun reserveBudget(remaining: AtomicInteger, requested: Int): Int {
+    while (true) {
+        val current = remaining.get()
+        if (current <= 0) return 0
+        val take = minOf(current, requested)
+        if (remaining.compareAndSet(current, current - take)) return take
     }
 }
 

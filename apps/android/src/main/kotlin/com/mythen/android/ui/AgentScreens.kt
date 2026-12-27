@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Terminal
@@ -88,8 +91,10 @@ import com.mythen.core.agent.CliTool
 import com.mythen.core.agent.DecisionResult
 import com.mythen.core.agent.DecisionStatus
 import com.mythen.core.agent.DefaultCliSpecs
+import com.mythen.core.agent.DiscoverableHostTool
 import com.mythen.core.agent.EffectiveAutonomy
 import com.mythen.core.agent.LiveTestPreview
+import com.mythen.core.agent.ToolBinaryObservation
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
@@ -173,7 +178,21 @@ internal fun ProviderCliGuideScreen(
     onCancelLiveTest: (CliTool) -> Unit,
     onApproveLiveTest: (CliTool, String) -> Unit,
     onConfirmManualReply: (CliTool, Boolean) -> Unit,
-    onOpenAgentPreview: (CliTool) -> Unit,
+    onOpenCodex: () -> Unit,
+    onOpenAgentPreview: ((CliTool) -> Unit)? = null,
+    isLiveMode: Boolean = true,
+    hostConnected: Boolean = false,
+    binaryDiscoveries: Map<CliTool, ToolBinaryObservation> = emptyMap(),
+    hostTools: Map<DiscoverableHostTool, ToolBinaryObservation> = emptyMap(),
+    tmuxAvailable: Boolean = false,
+    discoveryInProgress: Boolean = false,
+    checkingTools: Set<CliTool> = emptySet(),
+    discoveryError: String? = null,
+    lastDiscoveryAtMs: Long? = null,
+    onCheckInstalledClis: (() -> Unit)? = null,
+    onCheckSingleCli: ((CliTool) -> Unit)? = null,
+    onOpenPersistentTmux: ((CliTool) -> Unit)? = null,
+    showPracticeDiagnostics: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
@@ -189,30 +208,119 @@ internal fun ProviderCliGuideScreen(
         backLabel = labels.back,
         showDivider = true,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
-        ) {
-            Text(
-                text = "$hostLabel \u00B7 $account",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        // Host identity & live read-only binary discovery card
+        SurfaceCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "$hostLabel \u00B7 $account",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusPill(
+                    text = if (isLiveMode) labels.liveModeBadge else labels.simulatedBadge,
+                    icon = if (isLiveMode) Icons.Rounded.CloudDone else Icons.Rounded.Science,
+                    tone = if (isLiveMode) StatusTone.SUCCESS else StatusTone.ACCENT,
+                )
+            }
+
             Text(
                 text = labels.installNotice,
                 style = MaterialTheme.typography.bodySmall,
                 color = semantic.subtleText,
             )
+
+            if (onCheckInstalledClis != null) {
+                if (!hostConnected) {
+                    StatusBanner(
+                        text = labels.hostOfflineBanner,
+                        icon = Icons.Rounded.CloudOff,
+                        tone = StatusTone.WARNING,
+                        politeLiveRegion = true,
+                    )
+                } else if (discoveryError != null) {
+                    StatusBanner(
+                        text = labels.discoveryErrorText(discoveryError),
+                        icon = Icons.Rounded.ErrorOutline,
+                        tone = StatusTone.DANGER,
+                        politeLiveRegion = true,
+                    )
+                } else if (hostTools.isEmpty() && !discoveryInProgress) {
+                    Text(
+                        text = labels.emptyDiscoveryHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantic.subtleText,
+                    )
+                }
+
+                SecondaryTonalButton(
+                    text = when {
+                        discoveryInProgress -> labels.checkingInstalled
+                        discoveryError != null -> labels.retryCheck
+                        else -> labels.checkInstalled
+                    },
+                    onClick = onCheckInstalledClis,
+                    enabled = hostConnected && !discoveryInProgress,
+                    icon = if (discoveryInProgress) Icons.Rounded.Sync else Icons.Rounded.Search,
+                )
+            }
+
+            val runtimeTools = listOf(
+                DiscoverableHostTool.TMUX,
+                DiscoverableHostTool.OLLAMA,
+                DiscoverableHostTool.PYTHON3,
+            ).mapNotNull { hostTools[it] }
+            if (runtimeTools.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                ) {
+                    runtimeTools.forEach { obs ->
+                        val pillText = if (obs.found && obs.version != null) {
+                            "${obs.tool.binaryName}: ${obs.version}"
+                        } else if (obs.found) {
+                            "${obs.tool.binaryName}: ${labels.binaryFoundBadge}"
+                        } else {
+                            "${obs.tool.binaryName}: ${labels.binaryMissingBadge}"
+                        }
+                        StatusPill(
+                            text = pillText,
+                            icon = if (obs.found) Icons.Rounded.CheckCircle else Icons.Rounded.RemoveCircleOutline,
+                            tone = if (obs.found) StatusTone.SUCCESS else StatusTone.NEUTRAL,
+                        )
+                    }
+                }
+                Text(
+                    text = if (tmuxAvailable) labels.tmuxReadyNote else labels.tmuxMissingNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = semantic.subtleText,
+                )
+            }
+
+            if (lastDiscoveryAtMs != null) {
+                Text(
+                    text = "${labels.lastCheckedLabel} ${formatEventTime(lastDiscoveryAtMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = semantic.subtleText,
+                )
+            }
         }
 
         specs.forEach { spec ->
             key(spec.tool) {
                 val route = routes.firstOrNull { it.tool == spec.tool && it.profileId == profileId }
                     ?: routes.firstOrNull { it.tool == spec.tool }
+                val observation = binaryDiscoveries[spec.tool]
                 val status = route?.status ?: CliRouteStatus.NOT_CHECKED
                 val statusStyle = cliStatusPresentation(status)
+                val isCheckingTool = spec.tool in checkingTools
 
                 SurfaceCard {
                     Row(
@@ -231,16 +339,36 @@ internal fun ProviderCliGuideScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            StatusPill(
-                                text = labels.statusLabel(status),
-                                icon = statusStyle.icon,
-                                tone = statusStyle.tone,
-                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(MythenSpacing.xs),
+                            ) {
+                                StatusPill(
+                                    text = labels.statusLabel(status),
+                                    icon = statusStyle.icon,
+                                    tone = statusStyle.tone,
+                                )
+                                if (observation != null && observation.found) {
+                                    val versionPillText = observation.version ?: labels.binaryFoundBadge
+                                    StatusPill(
+                                        text = versionPillText,
+                                        icon = Icons.Rounded.CheckCircle,
+                                        tone = StatusTone.SUCCESS,
+                                    )
+                                }
+                                if (status != CliRouteStatus.VERIFIED_STRUCTURED) {
+                                    StatusPill(
+                                        text = labels.terminalOnlyBadge,
+                                        icon = Icons.Rounded.Terminal,
+                                        tone = StatusTone.NEUTRAL,
+                                    )
+                                }
+                            }
                         }
                         IconButton(
                             onClick = { infoToolName = spec.tool.name },
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(MythenSpacing.minTouch)
                                 .clip(CircleShape)
                                 .background(semantic.surfaceSubtle),
                         ) {
@@ -253,14 +381,21 @@ internal fun ProviderCliGuideScreen(
                         }
                     }
 
-                    val noteText = route?.note
-                    if (!noteText.isNullOrBlank()) {
-                        Text(
-                            text = noteText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = semantic.subtleText,
+                    val resolvedPath = observation?.resolvedPath
+                    if (resolvedPath != null) {
+                        SummaryRow(
+                            label = labels.pathLabel,
+                            value = resolvedPath,
+                            monospace = true,
                         )
                     }
+
+                    val noteText = route?.note
+                    Text(
+                        text = labels.routeNoteText(noteText),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = semantic.subtleText,
+                    )
 
                     CodeBlock(
                         text = "${spec.checkBinaryCommand}\n${spec.interactiveCliCommand}",
@@ -271,11 +406,48 @@ internal fun ProviderCliGuideScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
                     ) {
-                        PrimaryButton(
-                            text = labels.openTerminalSignIn,
-                            onClick = { onOpenTerminalForTool(spec.tool) },
-                            icon = Icons.Rounded.Terminal,
-                        )
+                        if (spec.tool == CliTool.CODEX && isLiveMode) {
+                            PrimaryButton(
+                                text = labels.openCodex,
+                                enabled = hostConnected && !discoveryInProgress,
+                                onClick = onOpenCodex,
+                                icon = Icons.Rounded.VerifiedUser,
+                            )
+                        }
+                        if (tmuxAvailable && onOpenPersistentTmux != null) {
+                            PrimaryButton(
+                                text = labels.openPersistentTmux,
+                                onClick = { onOpenPersistentTmux(spec.tool) },
+                                icon = Icons.Rounded.Terminal,
+                            )
+                            SecondaryTonalButton(
+                                text = labels.openTerminalSignIn,
+                                onClick = { onOpenTerminalForTool(spec.tool) },
+                                icon = Icons.Rounded.Terminal,
+                            )
+                        } else {
+                            PrimaryButton(
+                                text = labels.openTerminalSignIn,
+                                onClick = { onOpenTerminalForTool(spec.tool) },
+                                icon = Icons.Rounded.Terminal,
+                            )
+                            if (onOpenPersistentTmux != null) {
+                                SecondaryTonalButton(
+                                    text = labels.openPersistentTmux,
+                                    onClick = { onOpenPersistentTmux(spec.tool) },
+                                    icon = Icons.Rounded.Terminal,
+                                )
+                            }
+                        }
+
+                        if (onCheckSingleCli != null) {
+                            SecondaryTonalButton(
+                                text = if (isCheckingTool) labels.checkingInstalled else labels.checkSingleCli,
+                                onClick = { onCheckSingleCli(spec.tool) },
+                                enabled = hostConnected && !isCheckingTool && !discoveryInProgress,
+                                icon = if (isCheckingTool) Icons.Rounded.Sync else Icons.Rounded.Search,
+                            )
+                        }
 
                         if (status == CliRouteStatus.NOT_CHECKED || status == CliRouteStatus.CLI_MISSING) {
                             SecondaryTonalButton(
@@ -304,11 +476,14 @@ internal fun ProviderCliGuideScreen(
                             )
                         }
 
-                        QuietTextButton(
-                            text = labels.openAgentPreview,
-                            onClick = { onOpenAgentPreview(spec.tool) },
-                            icon = Icons.Rounded.Visibility,
-                        )
+                        // Practice / Diagnostic preview is strictly excluded from the default live flow.
+                        if (showPracticeDiagnostics && !isLiveMode && onOpenAgentPreview != null) {
+                            QuietTextButton(
+                                text = labels.openAgentPreview,
+                                onClick = { onOpenAgentPreview(spec.tool) },
+                                icon = Icons.Rounded.Visibility,
+                            )
+                        }
                     }
                 }
             }
@@ -347,15 +522,15 @@ internal fun ProviderCliGuideScreen(
                     }
                     SummaryRow(
                         label = labels.experimentLabel,
-                        value = infoSpec.experimentSummary,
+                        value = labels.experimentSummary(infoSpec),
                     )
                     SummaryRow(
                         label = labels.loginSeparationLabel,
-                        value = infoSpec.loginSeparationNote,
+                        value = labels.loginSeparationNote(infoSpec),
                     )
                     SummaryRow(
                         label = labels.removalLabel,
-                        value = infoSpec.uninstallHint,
+                        value = labels.uninstallHint(infoSpec),
                     )
                     SummaryRow(
                         label = labels.verifiedDateLabel,
@@ -424,7 +599,7 @@ internal fun ProviderCliGuideScreen(
                 )
 
                 Text(
-                    text = preview.promptSummary,
+                    text = labels.promptSummaryText(preview.promptSummary),
                     style = MaterialTheme.typography.bodySmall,
                     color = semantic.subtleText,
                 )
@@ -480,9 +655,13 @@ internal fun AgentSupervisionScreen(
     onSelectAutonomy: (AutonomyLevel) -> Unit,
     onDecide: (AgentApprovalRequest, AgentDecision, Boolean) -> Unit,
     onRefresh: () -> Unit,
-    onAddSampleRequest: (Boolean, Boolean) -> Unit,
-    onTestPromptInjection: () -> Unit,
-    onSimulateAdapterDisconnect: () -> Unit,
+    onAddSampleRequest: ((Boolean, Boolean) -> Unit)? = null,
+    onTestPromptInjection: (() -> Unit)? = null,
+    onSimulateAdapterDisconnect: (() -> Unit)? = null,
+    isLiveMode: Boolean = !run.identity.simulated,
+    showPracticeDiagnostics: Boolean = false,
+    tmuxAvailable: Boolean = false,
+    onOpenPersistentTmux: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val semantic = MythenThemeDefaults.semanticColors
@@ -536,7 +715,13 @@ internal fun AgentSupervisionScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (run.identity.simulated) {
+                if (isLiveMode && !run.identity.simulated) {
+                    StatusPill(
+                        text = labels.liveModeBadge,
+                        icon = Icons.Rounded.CloudDone,
+                        tone = StatusTone.SUCCESS,
+                    )
+                } else {
                     StatusPill(
                         text = labels.simulatedBadge,
                         icon = Icons.Rounded.Science,
@@ -556,7 +741,7 @@ internal fun AgentSupervisionScreen(
                     color = semantic.subtleText,
                 )
             }
-            if (run.identity.simulated) {
+            if (!isLiveMode || run.identity.simulated) {
                 Text(
                     text = labels.simulatedNote,
                     style = MaterialTheme.typography.bodySmall,
@@ -568,16 +753,29 @@ internal fun AgentSupervisionScreen(
         // Terminal-only fallback banner
         if (!run.capabilities.hasStructuredControl || run.fallbackReason != null) {
             StatusBanner(
-                text = "${labels.fallbackTitle}: ${run.fallbackReason ?: labels.fallbackBody}",
+                text = "${labels.fallbackTitle}: ${labels.fallbackReasonText(run.fallbackReason)}",
                 icon = Icons.Rounded.WarningAmber,
                 tone = StatusTone.WARNING,
                 politeLiveRegion = true,
             )
-            PrimaryButton(
-                text = labels.openTerminal,
-                onClick = onOpenTerminal,
-                icon = Icons.Rounded.Terminal,
-            )
+            if (tmuxAvailable && onOpenPersistentTmux != null) {
+                PrimaryButton(
+                    text = labels.openPersistentTmux,
+                    onClick = onOpenPersistentTmux,
+                    icon = Icons.Rounded.Terminal,
+                )
+                SecondaryTonalButton(
+                    text = labels.openTerminal,
+                    onClick = onOpenTerminal,
+                    icon = Icons.Rounded.Terminal,
+                )
+            } else {
+                PrimaryButton(
+                    text = labels.openTerminal,
+                    onClick = onOpenTerminal,
+                    icon = Icons.Rounded.Terminal,
+                )
+            }
         }
 
         // Capabilities
@@ -605,7 +803,7 @@ internal fun AgentSupervisionScreen(
                 options = autonomyOptions,
                 selected = run.effectiveAutonomy,
                 onSelect = onSelectAutonomy,
-                enabled = run.active,
+                enabled = run.active && run.capabilities.hasStructuredControl,
             )
             Text(
                 text = labels.autonomyNote,
@@ -701,102 +899,115 @@ internal fun AgentSupervisionScreen(
             }
         }
 
-        // Quiet collapsible simulation/testing drawer
-        val drawerTitle = if (isId) "Kontrol pengujian kontrak" else "Contract test controls"
-        val sampleNormalLabel = if (isId) "Permintaan biasa" else "Normal request"
-        val sampleSetupLabel = if (isId) "Butuh penyiapan" else "Setup step"
-        val sampleForbiddenLabel = if (isId) "Diblokir kebijakan" else "Forbidden scope"
+        // Contract self-test controls appear ONLY in explicit Practice / Diagnostic mode, never in live flow.
+        val allowDiagnosticDrawer = showPracticeDiagnostics &&
+            !isLiveMode &&
+            run.identity.simulated &&
+            onAddSampleRequest != null &&
+            onTestPromptInjection != null &&
+            onSimulateAdapterDisconnect != null
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(MythenSpacing.controlRadius))
-                .clickable(
-                    role = Role.Button,
-                    onClick = { simDrawerExpanded = !simDrawerExpanded },
-                ),
-            shape = RoundedCornerShape(MythenSpacing.controlRadius),
-            color = semantic.surfaceSubtle,
-        ) {
-            Row(
+        if (allowDiagnosticDrawer) {
+            val drawerTitle = if (isId) {
+                "Latihan / Diagnostik: kontrol pengujian kontrak"
+            } else {
+                "Practice / Diagnostic: contract test controls"
+            }
+            val sampleNormalLabel = if (isId) "Permintaan biasa" else "Normal request"
+            val sampleSetupLabel = if (isId) "Butuh penyiapan" else "Setup step"
+            val sampleForbiddenLabel = if (isId) "Diblokir kebijakan" else "Forbidden scope"
+
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = MythenSpacing.minTouch)
-                    .padding(horizontal = MythenSpacing.md, vertical = MythenSpacing.sm),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .clip(RoundedCornerShape(MythenSpacing.controlRadius))
+                    .clickable(
+                        role = Role.Button,
+                        onClick = { simDrawerExpanded = !simDrawerExpanded },
+                    ),
+                shape = RoundedCornerShape(MythenSpacing.controlRadius),
+                color = semantic.surfaceSubtle,
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = MythenSpacing.minTouch)
+                        .padding(horizontal = MythenSpacing.md, vertical = MythenSpacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Science,
+                            contentDescription = null,
+                            tint = semantic.subtleText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = drawerTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = semantic.subtleText,
+                        )
+                    }
                     Icon(
-                        imageVector = Icons.Rounded.Science,
-                        contentDescription = null,
+                        imageVector = if (simDrawerExpanded) {
+                            Icons.Rounded.ExpandLess
+                        } else {
+                            Icons.Rounded.ExpandMore
+                        },
+                        contentDescription = drawerTitle,
                         tint = semantic.subtleText,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(20.dp),
                     )
+                }
+            }
+
+            AnimatedVisibility(visible = simDrawerExpanded) {
+                SurfaceCard(
+                    containerColor = semantic.surfaceSubtle,
+                    border = BorderStroke(1.dp, semantic.borderSubtle),
+                    contentSpacing = MythenSpacing.sm,
+                ) {
                     Text(
-                        text = drawerTitle,
-                        style = MaterialTheme.typography.labelLarge,
+                        text = labels.simulateRequest,
+                        style = MaterialTheme.typography.labelMedium,
                         color = semantic.subtleText,
                     )
-                }
-                Icon(
-                    imageVector = if (simDrawerExpanded) {
-                        Icons.Rounded.ExpandLess
-                    } else {
-                        Icons.Rounded.ExpandMore
-                    },
-                    contentDescription = drawerTitle,
-                    tint = semantic.subtleText,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
-        AnimatedVisibility(visible = simDrawerExpanded) {
-            SurfaceCard(
-                containerColor = semantic.surfaceSubtle,
-                border = BorderStroke(1.dp, semantic.borderSubtle),
-                contentSpacing = MythenSpacing.sm,
-            ) {
-                Text(
-                    text = labels.simulateRequest,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = semantic.subtleText,
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
-                ) {
-                    CompactToggleChip(
-                        label = sampleNormalLabel,
-                        selected = false,
-                        onClick = { onAddSampleRequest(false, false) },
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+                    ) {
+                        CompactToggleChip(
+                            label = sampleNormalLabel,
+                            selected = false,
+                            onClick = { onAddSampleRequest(false, false) },
+                        )
+                        CompactToggleChip(
+                            label = sampleSetupLabel,
+                            selected = false,
+                            onClick = { onAddSampleRequest(false, true) },
+                        )
+                        CompactToggleChip(
+                            label = sampleForbiddenLabel,
+                            selected = false,
+                            onClick = { onAddSampleRequest(true, false) },
+                        )
+                    }
+                    SecondaryTonalButton(
+                        text = labels.simulatePromptInjection,
+                        onClick = onTestPromptInjection,
+                        icon = Icons.Rounded.Security,
                     )
-                    CompactToggleChip(
-                        label = sampleSetupLabel,
-                        selected = false,
-                        onClick = { onAddSampleRequest(false, true) },
-                    )
-                    CompactToggleChip(
-                        label = sampleForbiddenLabel,
-                        selected = false,
-                        onClick = { onAddSampleRequest(true, false) },
+                    SecondaryTonalButton(
+                        text = labels.simulateLostAdapter,
+                        onClick = onSimulateAdapterDisconnect,
+                        icon = Icons.Rounded.LinkOff,
                     )
                 }
-                SecondaryTonalButton(
-                    text = labels.simulatePromptInjection,
-                    onClick = onTestPromptInjection,
-                    icon = Icons.Rounded.Security,
-                )
-                SecondaryTonalButton(
-                    text = labels.simulateLostAdapter,
-                    onClick = onSimulateAdapterDisconnect,
-                    icon = Icons.Rounded.LinkOff,
-                )
             }
         }
 

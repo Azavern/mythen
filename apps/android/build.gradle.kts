@@ -3,6 +3,16 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val releaseKeystorePath: String? = System.getenv("MYTHEN_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val releaseKeystorePassword: String? = System.getenv("MYTHEN_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val releaseKeyAlias: String? = System.getenv("MYTHEN_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword: String? = System.getenv("MYTHEN_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val hasReleaseSigningEnv: Boolean =
+    releaseKeystorePath != null &&
+        releaseKeystorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+
 android {
     namespace = "com.mythen.app"
     compileSdk = 37
@@ -11,8 +21,19 @@ android {
         applicationId = "com.mythen.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.3.0-dev"
+        versionCode = 100
+        versionName = "1.0.0-rc.1"
+    }
+
+    if (hasReleaseSigningEnv) {
+        signingConfigs {
+            create("envRelease") {
+                storeFile = file(requireNotNull(releaseKeystorePath))
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -20,7 +41,15 @@ android {
             isMinifyEnabled = false
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (hasReleaseSigningEnv) {
+                signingConfig = signingConfigs.getByName("envRelease")
+            }
         }
     }
 

@@ -3,7 +3,10 @@ package com.mythen.core.ssh
 import com.jcraft.jsch.Identity
 import com.mythen.core.ProtectedStorage
 import com.mythen.core.StorageReadResult
+import com.mythen.core.agent.LiveAgentTransport
 import java.io.Closeable
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -18,7 +21,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 
-private fun normalizeSshHost(raw: String): String {
+internal fun normalizeSshHost(raw: String): String {
     val trimmed = raw.trim()
     val unwrapped = if (trimmed.startsWith('[') && trimmed.endsWith(']') && ':' in trimmed) {
         trimmed.substring(1, trimmed.length - 1).trim()
@@ -28,18 +31,22 @@ private fun normalizeSshHost(raw: String): String {
     return unwrapped.lowercase(Locale.ROOT)
 }
 
+internal fun isValidSshHost(normalizedHost: String): Boolean {
+    val literal = ':' in normalizedHost && normalizedHost.count { it == ':' } >= 2 &&
+        normalizedHost.matches(Regex("[a-f0-9:.]{2,45}"))
+    val dns = normalizedHost.length in 1..253 && normalizedHost.split('.').all {
+        it.matches(Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"))
+    }
+    return literal || dns
+}
+
 @Serializable
 data class SshTarget(val host: String, val port: Int, val account: String) {
     @Transient
     val normalizedHost: String = normalizeSshHost(host)
 
     init {
-        val literal = ':' in normalizedHost && normalizedHost.count { it == ':' } >= 2 &&
-            normalizedHost.matches(Regex("[a-f0-9:.]{2,45}"))
-        val dns = normalizedHost.length in 1..253 && normalizedHost.split('.').all {
-            it.matches(Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"))
-        }
-        require((literal || dns) && port in 1..65535)
+        require(isValidSshHost(normalizedHost) && port in 1..65535)
         require(account.matches(Regex("[a-zA-Z0-9_][a-zA-Z0-9_.@-]{0,63}")))
     }
 
@@ -73,6 +80,7 @@ data class SshProfile(
     val pin: HostPin? = null,
     val savedKeyUri: String? = null,
     val savedKeyName: String? = null,
+    val jumpProfileId: String? = null,
 ) {
     init {
         require(UUID.fromString(id).toString() == id)
@@ -86,6 +94,9 @@ data class SshProfile(
             require(savedKeyName.isNotBlank() && savedKeyName.length <= 128)
             require(savedKeyName.none { it.isISOControl() })
         }
+        if (jumpProfileId != null) {
+            require(UUID.fromString(jumpProfileId).toString() == jumpProfileId)
+        }
     }
 
     fun verify(observed: HostPin, independent: String): SshProfile {
@@ -95,6 +106,28 @@ data class SshProfile(
 
     fun withSavedKey(uri: String?, name: String?): SshProfile =
         copy(savedKeyUri = uri, savedKeyName = name)
+
+    fun withJumpProfile(jumpProfileId: String?): SshProfile =
+        copy(jumpProfileId = jumpProfileId)
+
+    /**
+     * Returns an edited copy of this profile, clearing [pin] automatically whenever host or port
+     * changes so fresh independent host-key verification is required (SEC-002).
+     */
+    fun withEdit(
+        label: String = this.label,
+        target: SshTarget = this.target,
+        jumpProfileId: String? = this.jumpProfileId,
+    ): SshProfile {
+        val endpointChanged =
+            this.target.normalizedHost != target.normalizedHost || this.target.port != target.port
+        return copy(
+            label = label,
+            target = target,
+            pin = if (endpointChanged) null else this.pin,
+            jumpProfileId = jumpProfileId,
+        )
+    }
 }
 
 @Serializable
@@ -102,6 +135,29 @@ data class ProfileCatalog(val version: Int = 1, val profiles: List<SshProfile> =
     init {
         require(version == 1 && profiles.distinctBy { it.id }.size == profiles.size)
         require(profiles.distinctBy { it.target }.size == profiles.size)
+    }
+
+    fun findById(profileId: String): SshProfile? = profiles.firstOrNull { it.id == profileId }
+
+    /**
+     * Updates an existing profile by ID. Whenever host or port changes relative to the stored
+     * profile, clears [SshProfile.pin] to null so a stale host-key pin can never carry over
+     * to a different endpoint (FR-007, SEC-002).
+     */
+    fun updateProfile(updated: SshProfile): ProfileCatalog {
+        val index = profiles.indexOfFirst { it.id == updated.id }
+        if (index < 0) throw SshFailure(SshProblem.INVALID_TARGET)
+        val existing = profiles[index]
+        val endpointChanged =
+            existing.target.normalizedHost != updated.target.normalizedHost ||
+                existing.target.port != updated.target.port
+        val sanitized = if (endpointChanged) updated.copy(pin = null) else updated
+        if (profiles.any { it.id != sanitized.id && it.target == sanitized.target }) {
+            throw SshFailure(SshProblem.DUPLICATE)
+        }
+        val next = profiles.toMutableList()
+        next[index] = sanitized
+        return copy(profiles = next)
     }
 }
 
@@ -270,16 +326,80 @@ interface TerminalChannel : Closeable {
     fun read(buffer: ByteArray): Int
 }
 
+data class ExecResult(
+    val exitCode: Int,
+    val stdout: ByteArray,
+    val stderr: ByteArray,
+    val truncated: Boolean,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ExecResult) return false
+        return exitCode == other.exitCode &&
+            stdout.contentEquals(other.stdout) &&
+            stderr.contentEquals(other.stderr) &&
+            truncated == other.truncated
+    }
+
+    override fun hashCode(): Int {
+        var result = exitCode
+        result = 31 * result + stdout.contentHashCode()
+        result = 31 * result + stderr.contentHashCode()
+        result = 31 * result + truncated.hashCode()
+        return result
+    }
+}
+
+interface TunnelStreams : Closeable {
+    val active: Boolean
+    val inputStream: InputStream
+    val outputStream: OutputStream
+}
+
 interface SshConnection : Closeable {
     val active: Boolean
     fun inspect(): HostReport
     fun openTerminal(cols: Int = 80, rows: Int = 24): TerminalChannel =
         throw SshFailure(SshProblem.UNSUPPORTED)
+
+    /** Reserve a PTY for a fixed exec request, without typing through an interactive login shell. */
+    fun openPtyCommand(command: String, cols: Int, rows: Int): TerminalChannel =
+        throw SshFailure(SshProblem.UNSUPPORTED)
+
+    /** A new, private stdio process on this connection. Never reuse a shell or a PTY. */
+    fun openCodexChannel(): LiveAgentTransport = throw SshFailure(SshProblem.UNSUPPORTED)
+
+    fun execCommand(
+        command: String,
+        stdin: ByteArray? = null,
+        timeoutMs: Long = 15_000L,
+        maxOutputBytes: Int = 262_144,
+    ): ExecResult = throw SshFailure(SshProblem.UNSUPPORTED)
+
+    fun openDirectTcpIp(
+        remoteHost: String,
+        remotePort: Int,
+        timeoutMs: Long = 10_000L,
+    ): TunnelStreams = throw SshFailure(SshProblem.UNSUPPORTED)
 }
 
 interface SshTransport {
     fun probe(target: SshTarget, guard: SshGuard): HostPin
     fun connect(target: SshTarget, pin: HostPin, auth: SshAuth, guard: SshGuard): SshConnection
+
+    fun probeThroughJump(
+        jumpConnection: SshConnection,
+        target: SshTarget,
+        guard: SshGuard,
+    ): HostPin = throw SshFailure(SshProblem.UNSUPPORTED)
+
+    fun connectThroughJump(
+        jumpConnection: SshConnection,
+        target: SshTarget,
+        pin: HostPin,
+        auth: SshAuth,
+        guard: SshGuard,
+    ): SshConnection = throw SshFailure(SshProblem.UNSUPPORTED)
 }
 
 interface SshGuard {

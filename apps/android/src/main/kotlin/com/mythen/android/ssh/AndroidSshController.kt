@@ -10,6 +10,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.mythen.core.ProtectedStorage
 import com.mythen.core.StorageReadResult
+import com.mythen.core.ssh.ChainedSshConnection
+import com.mythen.core.ssh.ExecResult
 import com.mythen.core.ssh.HostPin
 import com.mythen.core.ssh.HostReport
 import com.mythen.core.ssh.JschTransport
@@ -24,7 +26,12 @@ import com.mythen.core.ssh.SshProblem
 import com.mythen.core.ssh.SshProfile
 import com.mythen.core.ssh.SshTarget
 import com.mythen.core.ssh.SshTransport
+import com.mythen.core.ssh.TerminalChannel
+import com.mythen.core.ssh.TunnelStreams
 import com.mythen.core.ssh.VersionedSshProfileStore
+import com.mythen.core.ssh.connectHostChain
+import com.mythen.core.ssh.probeHostChain
+import com.mythen.core.ssh.resolveHostChain
 import com.mythen.core.ssh.validatePrivateKeyBoundary
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -73,6 +80,7 @@ data class ProfileView(
 data class SshScreenState(
     val profiles: List<ProfileView> = emptyList(),
     val selectedProfileId: String? = null,
+    val editingProfileId: String? = null,
     val showAddForm: Boolean = false,
     val showVpsGuide: Boolean = false,
     val storageUnavailable: Boolean = false,
@@ -84,8 +92,24 @@ interface SshActions {
     fun backToList()
     fun openAddForm()
     fun closeAddForm()
+    fun openEditForm(id: String) = Unit
+    fun closeEditForm() = Unit
     fun toggleVpsGuide()
-    fun addProfile(label: String, host: String, portText: String, account: String)
+    fun addProfile(
+        label: String,
+        host: String,
+        portText: String,
+        account: String,
+        jumpProfileId: String? = null,
+    )
+    fun updateProfile(
+        id: String,
+        label: String,
+        host: String,
+        portText: String,
+        account: String,
+        jumpProfileId: String? = null,
+    ) = Unit
     fun deleteProfile(id: String)
     fun probeHost(id: String)
     fun verifyHostPin(id: String, independentFingerprint: String)
@@ -302,6 +326,7 @@ class AndroidSshController(
     private val importedKeys = HashMap<String, ByteArray>()
 
     private var selectedProfileId: String? = null
+    private var editingProfileId: String? = null
     private var showAddForm = false
     private var showVpsGuide = false
     private var storageUnavailable = false
@@ -340,6 +365,7 @@ class AndroidSshController(
         val snapshot = synchronized(lock) {
             val view = views[id] ?: return
             selectedProfileId = id
+            editingProfileId = null
             showAddForm = false
             globalProblem = null
             if (!isLocked() && view.devicePublicKey == null) {
@@ -356,6 +382,7 @@ class AndroidSshController(
     override fun backToList() {
         val snapshot = synchronized(lock) {
             selectedProfileId = null
+            editingProfileId = null
             showAddForm = false
             globalProblem = null
             snapshotLocked()
@@ -366,6 +393,7 @@ class AndroidSshController(
     override fun openAddForm() {
         val snapshot = synchronized(lock) {
             selectedProfileId = null
+            editingProfileId = null
             showAddForm = true
             globalProblem = null
             snapshotLocked()
@@ -382,6 +410,30 @@ class AndroidSshController(
         emit(snapshot)
     }
 
+    override fun openEditForm(id: String) {
+        if (destroyed || isLocked()) return
+        val snapshot = synchronized(lock) {
+            val view = views[id] ?: return
+            if (view.busy) return
+            selectedProfileId = id
+            editingProfileId = id
+            showAddForm = false
+            globalProblem = null
+            views[id] = view.copy(problem = null)
+            snapshotLocked()
+        }
+        emit(snapshot)
+    }
+
+    override fun closeEditForm() {
+        val snapshot = synchronized(lock) {
+            editingProfileId = null
+            globalProblem = null
+            snapshotLocked()
+        }
+        emit(snapshot)
+    }
+
     override fun toggleVpsGuide() {
         val snapshot = synchronized(lock) {
             showVpsGuide = !showVpsGuide
@@ -390,7 +442,62 @@ class AndroidSshController(
         emit(snapshot)
     }
 
-    override fun addProfile(label: String, host: String, portText: String, account: String) {
+    /** Commit the entire portable selection in one catalog write without borrowing any existing key alias. */
+    fun importInactiveProfiles(profiles: List<SshProfile>): Boolean =
+        importInactiveProfilesReturningIds(profiles) != null
+
+    /** Same as [importInactiveProfiles], returning the newly created local IDs for rollback on partial restore failure. */
+    fun importInactiveProfilesReturningIds(profiles: List<SshProfile>): List<String>? {
+        if (profiles.isEmpty()) return emptyList()
+        val addedIds: List<String>
+        val snapshot = synchronized(lock) {
+            if (destroyed || isLocked() || storageUnavailable) return null
+            val additions = profiles.map {
+                SshProfile(id = UUID.randomUUID().toString(), label = it.label, target = it.target)
+            }
+            val next = try {
+                catalog.copy(profiles = catalog.profiles + additions)
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+            if (!store.save(next)) return null
+            catalog = next
+            addedIds = additions.map { it.id }
+            additions.forEach { views[it.id] = ProfileView(profile = it, state = ProfileConnectionState.NEEDS_VERIFY) }
+            snapshotLocked()
+        }
+        emit(snapshot)
+        return addedIds
+    }
+
+    /** Remove only the exact inactive profiles added by a failed multi-store restore batch. */
+    fun rollbackImportedProfiles(profileIds: Set<String>): Boolean {
+        if (profileIds.isEmpty()) return true
+        val snapshot = synchronized(lock) {
+            if (destroyed) return false
+            val remaining = catalog.profiles.filterNot { it.id in profileIds }
+            if (remaining.size == catalog.profiles.size) return true
+            val next = try {
+                catalog.copy(profiles = remaining)
+            } catch (_: IllegalArgumentException) {
+                return false
+            }
+            if (!store.save(next)) return false
+            catalog = next
+            profileIds.forEach { views.remove(it) }
+            snapshotLocked()
+        }
+        emit(snapshot)
+        return true
+    }
+
+    override fun addProfile(
+        label: String,
+        host: String,
+        portText: String,
+        account: String,
+        jumpProfileId: String?,
+    ) {
         if (destroyed || isLocked()) return
         val snapshot = synchronized(lock) {
             if (storageUnavailable) {
@@ -402,12 +509,14 @@ class AndroidSshController(
                 globalProblem = SshProblem.INVALID_TARGET
                 return@synchronized snapshotLocked()
             }
+            val normalizedJumpId = jumpProfileId?.trim()?.ifEmpty { null }
             val profile = try {
                 val target = SshTarget(host.trim(), port, account.trim())
                 SshProfile(
                     id = UUID.randomUUID().toString(),
                     label = label.trim(),
                     target = target,
+                    jumpProfileId = normalizedJumpId,
                 )
             } catch (_: IllegalArgumentException) {
                 globalProblem = SshProblem.INVALID_TARGET
@@ -418,7 +527,12 @@ class AndroidSshController(
                 return@synchronized snapshotLocked()
             }
             val nextCatalog = try {
-                catalog.copy(profiles = catalog.profiles + profile)
+                catalog.copy(profiles = catalog.profiles + profile).also { candidate ->
+                    resolveHostChain(candidate, profile.id)
+                }
+            } catch (failure: SshFailure) {
+                globalProblem = failure.reason
+                return@synchronized snapshotLocked()
             } catch (_: IllegalArgumentException) {
                 globalProblem = SshProblem.DUPLICATE
                 return@synchronized snapshotLocked()
@@ -433,6 +547,7 @@ class AndroidSshController(
                 state = ProfileConnectionState.NEEDS_VERIFY,
             )
             showAddForm = false
+            editingProfileId = null
             selectedProfileId = profile.id
             globalProblem = null
             snapshotLocked()
@@ -440,10 +555,111 @@ class AndroidSshController(
         emit(snapshot)
     }
 
+    override fun updateProfile(
+        id: String,
+        label: String,
+        host: String,
+        portText: String,
+        account: String,
+        jumpProfileId: String?,
+    ) {
+        if (destroyed || isLocked()) return
+        var cancelCleanup: (() -> Unit)? = null
+        var droppedConns = emptyList<Pair<String, SshConnection>>()
+        val snapshot = synchronized(lock) {
+            val existing = views[id] ?: return
+            if (existing.busy) return
+            if (storageUnavailable) {
+                globalProblem = SshProblem.STORAGE
+                return@synchronized snapshotLocked()
+            }
+            val port = portText.trim().toIntOrNull()
+            if (port == null || port !in 1..65535) {
+                globalProblem = SshProblem.INVALID_TARGET
+                return@synchronized snapshotLocked()
+            }
+            val normalizedJumpId = jumpProfileId?.trim()?.ifEmpty { null }
+            if (normalizedJumpId == id) {
+                globalProblem = SshProblem.INVALID_TARGET
+                return@synchronized snapshotLocked()
+            }
+            val candidateProfile = try {
+                existing.profile.withEdit(
+                    label = label.trim(),
+                    target = SshTarget(host.trim(), port, account.trim()),
+                    jumpProfileId = normalizedJumpId,
+                )
+            } catch (_: IllegalArgumentException) {
+                globalProblem = SshProblem.INVALID_TARGET
+                return@synchronized snapshotLocked()
+            }
+            val nextCatalog = try {
+                catalog.updateProfile(candidateProfile).also { updatedCatalog ->
+                    for (item in updatedCatalog.profiles) {
+                        resolveHostChain(updatedCatalog, item.id)
+                    }
+                }
+            } catch (failure: SshFailure) {
+                globalProblem = failure.reason
+                return@synchronized snapshotLocked()
+            } catch (_: IllegalArgumentException) {
+                globalProblem = SshProblem.INVALID_TARGET
+                return@synchronized snapshotLocked()
+            }
+            if (!store.save(nextCatalog)) {
+                globalProblem = SshProblem.STORAGE
+                return@synchronized snapshotLocked()
+            }
+            val sanitized = nextCatalog.findById(id) ?: candidateProfile
+            val endpointChanged =
+                existing.profile.target.normalizedHost != sanitized.target.normalizedHost ||
+                    existing.profile.target.port != sanitized.target.port
+            val routeChanged = endpointChanged ||
+                existing.profile.target.account != sanitized.target.account ||
+                existing.profile.jumpProfileId != sanitized.jumpProfileId
+
+            catalog = nextCatalog
+            if (routeChanged) {
+                cancelCleanup = attempts.remove(id)?.cancel()
+                val removed = ArrayList<Pair<String, SshConnection>>()
+                connections.remove(id)?.let { removed.add(id to it) }
+                if (endpointChanged) {
+                    removed.addAll(disconnectDependentsLocked(id))
+                }
+                droppedConns = removed
+                val nextObserved = if (endpointChanged) null else existing.observedPin
+                val tempView = existing.copy(
+                    profile = sanitized,
+                    observedPin = nextObserved,
+                    busy = false,
+                    report = null,
+                    pendingInspectionExpiresAtMs = null,
+                    problem = null,
+                )
+                views[id] = tempView.copy(state = idleStateLocked(tempView, nextObserved))
+            } else {
+                views[id] = existing.copy(profile = sanitized, problem = null)
+            }
+            editingProfileId = null
+            selectedProfileId = id
+            globalProblem = null
+            snapshotLocked()
+        }
+        emit(snapshot)
+        droppedConns.forEach { (pid, _) -> notifyProfileDisconnected(pid) }
+        if (cancelCleanup != null || droppedConns.isNotEmpty()) {
+            runCleanupOffMain {
+                cancelCleanup?.invoke()
+                droppedConns.forEach { (_, conn) -> runCatching { conn.close() } }
+            }
+        }
+    }
+
     override fun deleteProfile(id: String) {
         if (destroyed || isLocked()) return
         var cancelCleanup: (() -> Unit)? = null
         var activeConn: SshConnection? = null
+        var dependentConns = emptyList<Pair<String, SshConnection>>()
         var releaseSavedKeyUri: String? = null
         val snapshot = synchronized(lock) {
             val existing = views[id] ?: return
@@ -451,7 +667,11 @@ class AndroidSshController(
                 views[id] = existing.copy(problem = SshProblem.STORAGE)
                 return@synchronized snapshotLocked()
             }
-            val nextCatalog = catalog.copy(profiles = catalog.profiles.filterNot { it.id == id })
+            dependentConns = disconnectDependentsLocked(id)
+            val remainingProfiles = catalog.profiles
+                .filterNot { it.id == id }
+                .map { p -> if (p.jumpProfileId == id) p.withJumpProfile(null) else p }
+            val nextCatalog = catalog.copy(profiles = remainingProfiles)
             if (!store.save(nextCatalog)) {
                 views[id] = existing.copy(problem = SshProblem.STORAGE)
                 return@synchronized snapshotLocked()
@@ -461,6 +681,13 @@ class AndroidSshController(
                 releaseSavedKeyUri = deletedUri
             }
             catalog = nextCatalog
+            remainingProfiles.forEach { updated ->
+                views[updated.id]?.let { currentView ->
+                    if (currentView.profile != updated) {
+                        views[updated.id] = currentView.copy(profile = updated)
+                    }
+                }
+            }
             cancelCleanup = attempts.remove(id)?.cancel()
             activeConn = connections.remove(id)
             zeroAndRemoveImportedKeyLocked(id)
@@ -468,14 +695,19 @@ class AndroidSshController(
             if (selectedProfileId == id) {
                 selectedProfileId = null
             }
+            if (editingProfileId == id) {
+                editingProfileId = null
+            }
             globalProblem = null
             snapshotLocked()
         }
         emit(snapshot)
         notifyProfileDisconnected(id)
+        dependentConns.forEach { (pid, _) -> notifyProfileDisconnected(pid) }
         runCleanupOffMain {
             cancelCleanup?.invoke()
             activeConn?.close()
+            dependentConns.forEach { (_, conn) -> runCatching { conn.close() } }
             releaseSavedKeyUri?.let { bestEffortReleasePersistableReadPermission(it) }
             try {
                 DeviceKeys.delete(id)
@@ -487,13 +719,13 @@ class AndroidSshController(
 
     override fun probeHost(id: String) {
         if (destroyed || isLocked()) return
-        val target: SshTarget
+        val catalogSnap: ProfileCatalog
         val savedPin: HostPin?
         val attempt = SshAttempt()
         val snapshot = synchronized(lock) {
             val view = views[id] ?: return
             if (view.busy || attempts.containsKey(id)) return
-            target = view.profile.target
+            catalogSnap = catalog
             savedPin = view.profile.pin
             attempts[id] = attempt
             views[id] = view.copy(
@@ -511,7 +743,28 @@ class AndroidSshController(
             var failureReason: SshProblem? = null
             try {
                 attempt.check()
-                observed = transport.probe(target, attempt)
+                val chain = resolveHostChain(catalogSnap, id)
+                if (chain.size == 1) {
+                    observed = transport.probe(chain.single().target, attempt)
+                } else {
+                    val jumpHops = chain.subList(0, chain.lastIndex)
+                    if (jumpHops.any { it.pin == null }) {
+                        throw SshFailure(SshProblem.WRONG_PIN)
+                    }
+                    val immediateJump = jumpHops.last()
+                    val liveJump = activeVerifiedConnection(immediateJump.id, immediateJump.pin)
+                    observed = if (liveJump != null) {
+                        transport.probeThroughJump(liveJump, chain.last().target, attempt)
+                    } else {
+                        probeHostChain(
+                            catalog = catalogSnap,
+                            targetProfileId = id,
+                            transport = transport,
+                            authForHop = { hop -> resolveJumpHopAuth(hop) },
+                            guard = attempt,
+                        )
+                    }
+                }
                 attempt.check()
             } catch (failure: SshFailure) {
                 observed = failure.observed
@@ -1009,10 +1262,12 @@ class AndroidSshController(
     override fun disconnect(id: String) {
         var cancelCleanup: (() -> Unit)? = null
         var activeConn: SshConnection? = null
+        var dependentConns = emptyList<Pair<String, SshConnection>>()
         val snapshot = synchronized(lock) {
             val view = views[id] ?: return
             cancelCleanup = attempts.remove(id)?.cancel()
             activeConn = connections.remove(id)
+            dependentConns = disconnectDependentsLocked(id)
             views[id] = view.copy(
                 state = idleStateLocked(view, view.observedPin),
                 busy = false,
@@ -1024,9 +1279,11 @@ class AndroidSshController(
         }
         emit(snapshot)
         notifyProfileDisconnected(id)
+        dependentConns.forEach { (pid, _) -> notifyProfileDisconnected(pid) }
         runCleanupOffMain {
             cancelCleanup?.invoke()
             activeConn?.close()
+            dependentConns.forEach { (_, conn) -> runCatching { conn.close() } }
         }
     }
 
@@ -1052,7 +1309,7 @@ class AndroidSshController(
         }
         emit(snapshot)
         if (cancelCleanup != null) {
-            runCleanupOffMain { cancelCleanup?.invoke() }
+            runCleanupOffMain { cancelCleanup.invoke() }
         }
     }
 
@@ -1153,7 +1410,7 @@ class AndroidSshController(
             }
             if (deadConn != null) {
                 notifyProfileDisconnected(id)
-                runCleanupOffMain { deadConn?.close() }
+                runCleanupOffMain { deadConn.close() }
             }
             if (after != null) emit(after)
         }
@@ -1241,6 +1498,7 @@ class AndroidSshController(
         onAbortBeforeAuth: (() -> Unit)? = null,
         authFactory: () -> SshAuth,
     ) {
+        val catalogSnap: ProfileCatalog
         val target: SshTarget
         val pin: HostPin
         val attempt = SshAttempt()
@@ -1256,6 +1514,7 @@ class AndroidSshController(
                 onAbortBeforeAuth?.invoke()
                 return
             }
+            catalogSnap = catalog
             target = view.profile.target
             pin = savedPin
             previousConn = connections.remove(id)
@@ -1284,12 +1543,35 @@ class AndroidSshController(
             try {
                 attempt.check()
                 if (isLocked()) throw SshFailure(SshProblem.CANCELLED)
+                val chain = resolveHostChain(catalogSnap, id)
+                if (chain.any { it.pin == null }) {
+                    throw SshFailure(SshProblem.WRONG_PIN)
+                }
                 authFactoryInvoked = true
                 auth = authFactory()
                 auth.use { credential ->
                     attempt.check()
                     if (isLocked()) throw SshFailure(SshProblem.CANCELLED)
-                    newConn = transport.connect(target, pin, credential, attempt)
+                    newConn = if (chain.size == 1) {
+                        transport.connect(target, pin, credential, attempt)
+                    } else {
+                        val immediateJump = chain[chain.size - 2]
+                        val liveJump = activeVerifiedConnection(immediateJump.id, immediateJump.pin)
+                        if (liveJump != null) {
+                            val targetConn = transport.connectThroughJump(liveJump, target, pin, credential, attempt)
+                            ChainedSshConnection(targetConn, listOf(BorrowedJumpConnection(liveJump)))
+                        } else {
+                            connectHostChain(
+                                catalog = catalogSnap,
+                                targetProfileId = id,
+                                transport = transport,
+                                authForHop = { hop ->
+                                    if (hop.id == id) credential else resolveJumpHopAuth(hop)
+                                },
+                                guard = attempt,
+                            )
+                        }
+                    }
                     attempt.check()
                 }
             } catch (failure: SshFailure) {
@@ -1396,10 +1678,105 @@ class AndroidSshController(
         importedKeys.remove(profileId)?.fill(0)
     }
 
+    private class BorrowedJumpConnection(
+        private val delegate: SshConnection,
+    ) : SshConnection {
+        override val active: Boolean
+            get() = delegate.active
+
+        override fun inspect(): HostReport = delegate.inspect()
+
+        override fun openTerminal(cols: Int, rows: Int): TerminalChannel =
+            delegate.openTerminal(cols, rows)
+
+        override fun execCommand(
+            command: String,
+            stdin: ByteArray?,
+            timeoutMs: Long,
+            maxOutputBytes: Int,
+        ): ExecResult = delegate.execCommand(command, stdin, timeoutMs, maxOutputBytes)
+
+        override fun openDirectTcpIp(
+            remoteHost: String,
+            remotePort: Int,
+            timeoutMs: Long,
+        ): TunnelStreams = delegate.openDirectTcpIp(remoteHost, remotePort, timeoutMs)
+
+        override fun close() {
+            // Borrowed parent bastion connection stays owned by its own profile slot.
+        }
+    }
+
+    private fun activeVerifiedConnection(profileId: String, expectedPin: HostPin?): SshConnection? {
+        if (destroyed || isLocked() || expectedPin == null) return null
+        return synchronized(lock) {
+            val view = views[profileId] ?: return@synchronized null
+            if (view.profile.pin != expectedPin) return@synchronized null
+            connections[profileId]?.takeIf { it.active }
+        }
+    }
+
+    private fun resolveJumpHopAuth(hop: SshProfile): SshAuth {
+        if (destroyed || isLocked()) throw SshFailure(SshProblem.CANCELLED)
+        val savedUri = hop.savedKeyUri
+        if (!savedUri.isNullOrBlank()) {
+            val uri = try {
+                Uri.parse(savedUri)
+            } catch (_: Exception) {
+                throw SshFailure(SshProblem.INVALID_KEY)
+            }
+            val loaded = readBoundedBytes(uri, MAX_KEY_FILE_BYTES)
+            val status = if (loaded == null) {
+                KeyBoundaryStatus.EMPTY
+            } else {
+                validatePrivateKeyBoundary(loaded, MAX_KEY_FILE_BYTES)
+            }
+            if (status == KeyBoundaryStatus.OK && loaded != null) {
+                return SshAuth.Imported(loaded, null)
+            }
+            loaded?.fill(0)
+        }
+        val hasDevice = safeDevicePublicLine(hop.id) != null
+        if (hasDevice) {
+            val identity = try {
+                DeviceKeys.identity(hop.id)
+            } catch (_: Exception) {
+                throw SshFailure(SshProblem.INVALID_KEY)
+            }
+            return SshAuth.Device(identity)
+        }
+        throw SshFailure(SshProblem.DENIED)
+    }
+
+    private fun disconnectDependentsLocked(jumpId: String): List<Pair<String, SshConnection>> {
+        val disconnected = ArrayList<Pair<String, SshConnection>>()
+        for (profile in catalog.profiles) {
+            if (profile.id == jumpId) continue
+            val dependsOnJump = try {
+                resolveHostChain(catalog, profile.id).any { it.id == jumpId }
+            } catch (_: Exception) {
+                profile.jumpProfileId == jumpId
+            }
+            if (!dependsOnJump) continue
+            val conn = connections.remove(profile.id) ?: continue
+            disconnected.add(profile.id to conn)
+            views[profile.id]?.let { current ->
+                views[profile.id] = current.copy(
+                    state = idleStateLocked(current, current.observedPin),
+                    busy = false,
+                    report = null,
+                    pendingInspectionExpiresAtMs = null,
+                )
+            }
+        }
+        return disconnected
+    }
+
     private fun snapshotLocked(): SshScreenState {
         return SshScreenState(
             profiles = views.values.toList(),
             selectedProfileId = selectedProfileId,
+            editingProfileId = editingProfileId,
             showAddForm = showAddForm,
             showVpsGuide = showVpsGuide,
             storageUnavailable = storageUnavailable,
