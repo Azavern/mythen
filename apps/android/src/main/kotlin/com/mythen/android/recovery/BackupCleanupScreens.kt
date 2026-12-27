@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -45,6 +47,7 @@ import com.mythen.android.ui.StatusTone
 import com.mythen.android.ui.SummaryRow
 import com.mythen.android.ui.SurfaceCard
 import com.mythen.core.recovery.BackupCategory
+import com.mythen.core.recovery.MythenArchiveCodec
 import com.mythen.core.recovery.CleanupCommitStatus
 import com.mythen.core.recovery.RestoreCommitResult
 import com.mythen.core.recovery.RestoreConflictPolicy
@@ -62,6 +65,7 @@ fun RetentionCleanupSection(
     onSizeDraftChanged: (Boolean, String) -> Unit,
     onApplyLimits: () -> Unit,
     onToggleAutoCleanup: (Boolean) -> Unit,
+    onRunAutoCleanup: () -> Unit = {},
     onPreviewCleanup: () -> Unit,
     onConfirmCleanup: () -> Unit,
     onCancelPreview: () -> Unit,
@@ -197,6 +201,11 @@ fun RetentionCleanupSection(
                     icon = Icons.Rounded.WarningAmber,
                     tone = StatusTone.WARNING,
                 )
+                SecondaryTonalButton(
+                    text = labels.runAutoCleanupNow,
+                    onClick = onRunAutoCleanup,
+                    icon = Icons.Rounded.DeleteSweep,
+                )
                 DangerTextButton(
                     text = labels.revokeAutoNow,
                     onClick = { onToggleAutoCleanup(false) },
@@ -218,8 +227,9 @@ fun RetentionCleanupSection(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 if (preview.estimateStale || preview.uncertaintyReason != null) {
+                    val reasonText = preview.uncertaintyReason?.let { labels.rejectionReasonText(it) } ?: labels.hostOfflinePill
                     StatusBanner(
-                        text = preview.uncertaintyReason?.name ?: labels.hostOfflinePill,
+                        text = reasonText,
                         icon = Icons.Rounded.WarningAmber,
                         tone = StatusTone.WARNING,
                         politeLiveRegion = true,
@@ -303,25 +313,82 @@ fun RetentionCleanupSection(
 
 /**
  * UI-15 full screen for selective encrypted personal backups and safe restore.
- * Never retains passphrases in rememberSaveable; passes ephemeral CharArrays and clears inputs.
+ * Collect the passphrase only after the system picker returns.
  */
+@Composable
+internal fun ArchivePasswordDialog(
+    isIndonesian: Boolean,
+    exporting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit,
+) {
+    val labels = remember(isIndonesian) { RecoveryLabels(isIndonesian) }
+    var input by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (exporting) labels.exportButton else labels.openArchiveButton) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
+            ) {
+                OutlinedTextField(
+                    value = input, onValueChange = { input = it },
+                    label = { Text(labels.passphraseLabel) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                )
+                if (exporting) {
+                    OutlinedTextField(
+                        value = repeat, onValueChange = { repeat = it },
+                        label = { Text(if (isIndonesian) "Ulangi frasa sandi" else "Repeat passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                    )
+                    val min = MythenArchiveCodec.MIN_PASSPHRASE_LENGTH
+                    Text(if (isIndonesian) "Minimal $min karakter." else "At least $min characters.")
+                    Text(labels.passphraseLostWarning, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(
+                enabled = input.isNotEmpty() && (!exporting ||
+                    (repeat == input && input.length >= MythenArchiveCodec.MIN_PASSPHRASE_LENGTH)),
+                onClick = {
+                    val chars = input.toCharArray()
+                    input = ""
+                    repeat = ""
+                    onConfirm(chars)
+                },
+            ) { Text(if (isIndonesian) "Lanjutkan" else "Continue") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(if (isIndonesian) "Batal" else "Cancel")
+            }
+        },
+    )
+}
+
 @Composable
 fun BackupRestoreScreen(
     state: RecoveryUiState,
     isIndonesian: Boolean,
     onBack: () -> Unit,
     onToggleExportCategory: (BackupCategory) -> Unit,
-    onRequestExportSaf: (CharArray) -> Unit,
+    onRequestExportSaf: () -> Unit,
     onSelectConflictPolicy: (RestoreConflictPolicy) -> Unit,
-    onRequestImportSaf: (CharArray) -> Unit,
+    onRequestImportSaf: () -> Unit,
     onToggleRestoreCategory: (BackupCategory) -> Unit,
     onConfirmRestore: () -> Unit,
     onCancelRestore: () -> Unit,
 ) {
     val labels = remember(isIndonesian) { RecoveryLabels(isIndonesian) }
     val semantic = MythenThemeDefaults.semanticColors
-    var exportPassphrase by remember { mutableStateOf("") }
-    var restorePassphrase by remember { mutableStateOf("") }
 
     MythenScaffold(
         title = labels.backupScreenTitle,
@@ -415,22 +482,13 @@ fun BackupRestoreScreen(
                     text = labels.sensitiveTextWarning,
                     icon = Icons.Rounded.WarningAmber,
                     tone = StatusTone.WARNING,
+                    politeLiveRegion = true,
                 )
             }
             StatusBanner(
                 text = labels.excludedSummaryNote,
                 icon = Icons.Rounded.Security,
                 tone = StatusTone.NEUTRAL,
-            )
-            OutlinedTextField(
-                value = exportPassphrase,
-                onValueChange = { exportPassphrase = it },
-                label = { Text(labels.passphraseLabel) },
-                singleLine = true,
-                enabled = !state.busy,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
             )
             Text(
                 text = labels.passphraseLostWarning,
@@ -446,14 +504,10 @@ fun BackupRestoreScreen(
             }
             PrimaryButton(
                 text = if (state.busy) labels.exportingText else labels.exportButton,
-                enabled = state.selectedExportCategories.isNotEmpty() && exportPassphrase.isNotEmpty() && !state.busy,
+                enabled = state.selectedExportCategories.isNotEmpty() && !state.busy,
                 loading = state.busy && state.backupStatusKey == "export_in_progress",
                 icon = Icons.Rounded.Lock,
-                onClick = {
-                    val chars = exportPassphrase.toCharArray()
-                    exportPassphrase = ""
-                    onRequestExportSaf(chars)
-                },
+                onClick = onRequestExportSaf,
             )
         }
 
@@ -481,25 +535,11 @@ fun BackupRestoreScreen(
                 enabled = !state.busy,
                 onSelect = onSelectConflictPolicy,
             )
-            OutlinedTextField(
-                value = restorePassphrase,
-                onValueChange = { restorePassphrase = it },
-                label = { Text(labels.passphraseLabel) },
-                singleLine = true,
-                enabled = !state.busy,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth(),
-            )
             SecondaryTonalButton(
                 text = if (state.busy) labels.validatingText else labels.openArchiveButton,
-                enabled = restorePassphrase.isNotEmpty() && !state.busy,
+                enabled = !state.busy,
                 icon = Icons.Rounded.Restore,
-                onClick = {
-                    val chars = restorePassphrase.toCharArray()
-                    restorePassphrase = ""
-                    onRequestImportSaf(chars)
-                },
+                onClick = onRequestImportSaf,
             )
         }
 
@@ -539,7 +579,7 @@ fun BackupRestoreScreen(
                 if (preview.manifest.excludedSummary.isNotEmpty()) {
                     SummaryRow(
                         label = labels.restoreExclusionsLabel,
-                        value = preview.manifest.excludedSummary.joinToString(", "),
+                        value = preview.manifest.excludedSummary.joinToString(", ") { labels.exclusionLabel(it) },
                     )
                 }
                 if (preview.strippedForbiddenFields.isNotEmpty()) {
@@ -553,7 +593,7 @@ fun BackupRestoreScreen(
                 if (preview.conflicts.isNotEmpty()) {
                     SummaryRow(
                         label = labels.collisionsLabel,
-                        value = preview.conflicts.joinToString("; ") { "${it.label} (${it.resolution})" },
+                        value = preview.conflicts.joinToString("; ") { "${it.label} (${labels.conflictResolutionLabel(it.resolution)})" },
                     )
                 }
                 StatusBanner(

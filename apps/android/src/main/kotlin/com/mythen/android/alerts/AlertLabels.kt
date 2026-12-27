@@ -74,6 +74,19 @@ internal class AlertLabels(private val id: Boolean) {
         )
     }
 
+    fun summaryText(summaryKey: String): String = when (summaryKey) {
+        "ssh.connection.established" -> t("SSH connection established", "Koneksi SSH terhubung")
+        "ssh.connection.dropped" -> t("SSH connection dropped", "Koneksi SSH terputus")
+        "ssh.host_identity.changed" -> t("Host identity changed; login stopped", "Identitas host berubah; login dihentikan")
+        "agent.input.requested" -> t("Agent waiting for your input", "Agen menunggu masukan Anda")
+        "agent.adapter.fallback" -> t("Agent returned to terminal mode", "Agen kembali ke mode terminal")
+        "chat.save.unresolved" -> t("Chat reply not yet saved", "Balasan Chat belum tersimpan")
+        "chat.save.recovered" -> t("Chat reply saved on retry", "Balasan Chat tersimpan saat dicoba ulang")
+        else -> summaryKey
+    }
+
+    val senderConfigLabel = t("sender.py (0600 config)", "sender.py (konfigurasi 0600)")
+
     // UI-16 Notifications and optional Telegram
     val notificationsTitle = t("Notifications", "Notifikasi")
     val androidAlertsHeading = t("Android device alerts", "Notifikasi perangkat Android")
@@ -88,15 +101,34 @@ internal class AlertLabels(private val id: Boolean) {
 
     val telegramHeading = t("Optional Telegram alerts (VPS)", "Notifikasi Telegram opsional (VPS)")
     val telegramDisclosure = t(
-        "Telegram stays off by default. Your own bot sends generic messages directly from your VPS; Telegram can observe delivery metadata and timing. Keep the bot token only in a 0600 file on your VPS.",
-        "Telegram mati secara bawaan. Bot milik Anda mengirim pesan umum langsung dari VPS; Telegram dapat melihat metadata dan waktu pengiriman. Simpan token bot hanya di file 0600 pada VPS Anda.",
+        "Telegram stays off by default. Your bot sends generic messages directly from your VPS. Telegram sees delivery metadata and timing.",
+        "Telegram nonaktif secara bawaan. Bot Anda mengirim pesan umum langsung dari VPS. Telegram dapat melihat metadata dan waktu pengiriman.",
     )
-    val recipientIdLabel = t("Private chat ID (positive integer)", "ID chat pribadi (angka positif)")
-    val chatTypeLabel = t("Chat type", "Jenis chat")
-    val startVerification = t("Start verification", "Mulai verifikasi")
-    val challengeCodeLabel = t("One-use challenge code", "Kode tantangan sekali pakai")
-    val enterChallengeInput = t("Enter observed challenge code", "Masukkan kode tantangan yang diterima")
-    val verifyChallenge = t("Verify challenge", "Verifikasi tantangan")
+    val server = t("Selected VPS", "VPS terpilih")
+    val noServer = t("Connect a VPS in Sessions first.", "Hubungkan VPS di Sesi terlebih dahulu.")
+    val recipientIdLabel = t("Private chat ID", "ID chat pribadi")
+    val check = t("Check configuration on the VPS", "Periksa konfigurasi di VPS")
+    val checkAgain = t(
+        "Reconnect and check the VPS configuration. An interrupted operation may have taken effect. Do not repeat a test without checking Telegram.",
+        "Sambungkan ulang dan periksa konfigurasi VPS. Operasi yang terputus mungkin sudah berjalan. Periksa Telegram sebelum mengulang uji.",
+    )
+    val remoteActive = t(
+        "Delivery is already enabled on the VPS. To pair again, disable this route first. This phone has not adopted its permissions.",
+        "Pengiriman sudah aktif di VPS. Matikan jalur ini sebelum memasangkan ulang. HP ini belum mengambil alih izin pengirimannya.",
+    )
+    val pending = t("The VPS has not confirmed deactivation.", "VPS belum mengonfirmasi penonaktifan.")
+    val checking = t("Waiting for the VPS…", "Menunggu VPS…")
+    val startVerification = t("Create one-use code", "Buat kode sekali pakai")
+    val challengeCodeLabel = t("One-use code", "Kode sekali pakai")
+    val enterChallengeInput = t(
+        "Send just this code to your dedicated bot in a private Telegram chat within five minutes. Return and check. The VPS reads the first 100 pending bot updates without clearing them. It checks the sender and code locally.",
+        "Kirim hanya kode ini ke bot khusus Anda dalam chat pribadi Telegram dalam lima menit. Kembali lalu periksa. VPS membaca 100 pembaruan bot pertama yang tertunda tanpa menghapusnya. Pengirim dan kode diperiksa di VPS.",
+    )
+    val proofMissing = t(
+        "No matching private message found. Check the account, code and bot. A webhook or another reader may prevent verification.",
+        "Pesan pribadi yang sesuai belum ditemukan. Periksa akun, kode, dan bot. Webhook atau pembaca lain dapat menghalangi verifikasi.",
+    )
+    val verifyChallenge = t("Check private message on VPS", "Periksa pesan pribadi di VPS")
     val testPreviewLabel = t("Exact generic test message", "Teks pesan uji umum persis")
     val sendApprovedTest = t("Send approved test", "Kirim uji yang disetujui")
     val confirmReceipt = t("Confirm receipt", "Konfirmasi penerimaan")
@@ -107,13 +139,29 @@ internal class AlertLabels(private val id: Boolean) {
     )
     val eventTypesLabel = t("Select events to send", "Pilih jenis event yang dikirim")
     val enableAlerts = t("Enable Telegram alerts", "Aktifkan notifikasi Telegram")
-    val disableAlertsOnline = t("Disable alerts (VPS confirmed)", "Matikan notifikasi (VPS terkonfirmasi)")
+    val disableAlertsOnline = t("Disable alerts on VPS", "Matikan notifikasi di VPS")
     val disableAlertsOffline = t("Disable while offline", "Matikan saat offline")
     val pendingDeactivationWarning = t(
-        "The VPS has not confirmed this change. Alerts may continue until confirmed. You can also revoke the bot token independently via BotFather.",
-        "VPS belum mengonfirmasi perubahan ini. Notifikasi mungkin masih terkirim sampai terkonfirmasi. Anda juga dapat mencabut token bot secara terpisah lewat BotFather.",
+        "Alerts may continue. Set enabled to false in ~/.config/mythen/telegram.json on the VPS, then check server status. You can also revoke the bot token via BotFather.",
+        "Notifikasi mungkin masih terkirim. Atur enabled menjadi false di ~/.config/mythen/telegram.json pada VPS, lalu periksa status server. Anda juga bisa mencabut token bot lewat BotFather.",
     )
-    val acknowledgeDeactivation = t("Confirm VPS deactivation", "Konfirmasi penonaktifan VPS")
+    val acknowledgeDeactivation = t("Check server status", "Periksa status server")
+    val needsVerifiedHook = t(
+        "1. Create a dedicated bot in BotFather, without a webhook. Prepare Python 3 on the selected Linux VPS.\n2. In its private console create ~/.config/mythen (0700) and telegram.json (0600). Use a JSON object with bot_token (string), recipient_id (your positive numeric private chat ID) and enabled (false). Never paste the token in Mythen.\n3. Check the file over SSH. Only the configuration status and private ID return to this phone.",
+        "1. Buat bot khusus di BotFather tanpa webhook. Siapkan Python 3 di VPS Linux terpilih.\n2. Di konsol privatnya buat ~/.config/mythen (0700) dan telegram.json (0600). Isi objek JSON dengan bot_token (teks), recipient_id (angka positif ID chat pribadi Anda) dan enabled (false). Jangan masukkan token ke Mythen.\n3. Periksa berkas lewat SSH. Hanya status konfigurasi dan ID pribadi yang ditampilkan di HP.",
+    )
+    val enableScope = t(
+        "Enabling updates telegram.json on this VPS for the selected events and records delivery IDs in telegram.json.events. Device events require this verified SSH connection. With Mythen closed, only your separately configured VPS event hook can send alerts. Disable to revoke the route.",
+        "Aktivasi memperbarui telegram.json di VPS untuk peristiwa terpilih dan mencatat ID pengiriman di telegram.json.events. Peristiwa HP memerlukan koneksi SSH ini. Saat Mythen ditutup, hanya pemicu peristiwa yang Anda pasang sendiri di VPS yang dapat mengirim notifikasi. Matikan untuk mencabut izin.",
+    )
+    val disableScope = t(
+        "Online disable changes enabled to false in telegram.json and invalidates pending deliveries. Previous messages may remain in Telegram.",
+        "Penonaktifan daring mengubah enabled ke false di telegram.json dan membatalkan pengiriman tertunda. Pesan sebelumnya mungkin tetap ada di Telegram.",
+    )
+    val uncertain = t("Delivery uncertain. Check Telegram before retrying.", "Pengiriman belum pasti. Periksa Telegram sebelum mencoba lagi.")
+    val limited = t("Rate limited. No automatic retry.", "Batas pengiriman tercapai. Tidak diulang otomatis.")
+    val accepted = t("Accepted by Telegram. Receipt unconfirmed.", "Diterima layanan Telegram. Penerimaan di chat belum dikonfirmasi.")
+    val failed = t("Delivery failed. Check the configuration before trying again.", "Pengiriman gagal. Periksa konfigurasi sebelum mencoba lagi.")
     val exportScriptHeading = t("Optional VPS Python 3 sender script", "Skrip pengirim Python 3 opsional (VPS)")
     val exportScriptNote = t(
         "Generates a token-free stdlib Python 3 script that reads bot_token from a 0600 JSON config file on your VPS, blocks redirects, disables paid broadcasts, and rejects inbound commands.",

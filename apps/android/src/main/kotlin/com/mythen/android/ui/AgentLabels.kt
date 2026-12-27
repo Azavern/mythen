@@ -13,6 +13,7 @@ internal class AgentLabels(private val id: Boolean) {
     val close = t("Close", "Tutup")
     val cancel = t("Cancel", "Batal")
     val openTerminal = t("Open terminal", "Buka terminal")
+    val openCodex = t("Supervise one Codex task", "Awasi satu tugas Codex")
     val openPersistentTmux = t("Open in persistent tmux", "Buka di tmux persisten")
     val openTerminalSignIn = t("Open terminal to sign in", "Buka terminal untuk masuk")
     val checkInstalled = t("Check installed CLIs", "Periksa CLI terpasang")
@@ -180,4 +181,65 @@ internal class AgentLabels(private val id: Boolean) {
 
     val forbiddenBadge = t("Blocked by policy", "Diblokir kebijakan")
     val setupStepBadge = t("Setup consent required", "Butuh persetujuan penyiapan")
+
+    fun experimentSummary(spec: CliCapabilitySpec): String = when (spec.tool) {
+        CliTool.CODEX -> t("App Server over stdio (user CLI login)", "App Server lewat stdio (login CLI pengguna)")
+        CliTool.CLAUDE_CODE -> t("Interactive CLI separate from SDK callback", "CLI interaktif terpisah dari callback SDK")
+        CliTool.ANTIGRAVITY -> t("Interactive CLI separate from ACP session", "CLI interaktif terpisah dari sesi ACP")
+    }
+
+    fun loginSeparationNote(spec: CliCapabilitySpec): String = when (spec.tool) {
+        CliTool.CODEX -> t(
+            "Separate CLI login on the host from OpenAI API Chat credentials. Never transfer phone browser sessions or reuse this login for Chat API calls.",
+            "Pisahkan login CLI di host dari kredensial Chat API OpenAI. Jangan memindahkan sesi peramban ponsel atau memakai ulang login ini untuk panggilan Chat API.",
+        )
+        CliTool.CLAUDE_CODE -> t(
+            "Separate CLI login on the host from Anthropic API Chat credentials. Never capture CLI tokens or reuse this login for Chat API calls.",
+            "Pisahkan login CLI di host dari kredensial Chat API Anthropic. Jangan menangkap token CLI atau memakai ulang login ini untuk panggilan Chat API.",
+        )
+        CliTool.ANTIGRAVITY -> t(
+            "Separate Antigravity login on the host from Gemini API Chat credentials. Keep account login distinct from API keys.",
+            "Pisahkan login Antigravity di host dari kredensial Chat API Gemini. Jaga login akun tetap terpisah dari kunci API.",
+        )
+    }
+
+    fun uninstallHint(spec: CliCapabilitySpec): String = when (spec.tool) {
+        CliTool.CODEX -> t(
+            "Check how Codex was installed on the host and remove it explicitly with the same package manager only after user approval.",
+            "Periksa cara Codex dipasang di host lalu hapus secara eksplisit dengan pengelola paket yang sama hanya setelah persetujuan pengguna.",
+        )
+        CliTool.CLAUDE_CODE -> t(
+            "Check how Claude Code was installed on the host and remove it explicitly with its installer or package manager only after user approval.",
+            "Periksa cara Claude Code dipasang di host lalu hapus secara eksplisit dengan penginstal atau pengelola paketnya hanya setelah persetujuan pengguna.",
+        )
+        CliTool.ANTIGRAVITY -> t(
+            "Check how Antigravity CLI was installed on the host and remove it explicitly with its installer or package manager only after user approval.",
+            "Periksa cara Antigravity CLI dipasang di host lalu hapus secara eksplisit dengan penginstal atau pengelola paketnya hanya setelah persetujuan pengguna.",
+        )
+    }
+
+    fun routeNoteText(rawNote: String?): String = when {
+        rawNote.isNullOrBlank() -> terminalOnlyCliNote
+        !id -> rawNote
+        rawNote.contains("CLI binary detected; login and reply remain separate checks", ignoreCase = true) ->
+            "Biner CLI terdeteksi; login dan balasan tetap diperiksa terpisah."
+        rawNote.contains("CLI binary not found", ignoreCase = true) ->
+            "Biner CLI tidak ditemukan pada PATH host ini."
+        else -> rawNote
+    }
+
+    fun fallbackReasonText(rawReason: String?): String = when {
+        rawReason.isNullOrBlank() -> fallbackBody
+        !id -> rawReason
+        rawReason.contains("Structured decision interface unavailable", ignoreCase = true) ->
+            "Antarmuka keputusan terstruktur tidak tersedia; gunakan Terminal secara manual."
+        else -> rawReason
+    }
+
+    fun promptSummaryText(rawSummary: String): String = when {
+        !id -> rawSummary
+        rawSummary.contains("Reply with READY", ignoreCase = true) ->
+            "Balas dengan READY. (Tanpa berkas proyek, alat, atau riwayat chat terlampir)"
+        else -> rawSummary
+    }
 }

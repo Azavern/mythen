@@ -28,6 +28,7 @@ internal class ChatLabels(private val id: Boolean) {
     // Chat destinations and tool-free boundary (UI-08, FR-018, SEC-010)
     val executionAndDestinationLabel = t("Processing destination", "Tujuan pemrosesan")
     val storageLocationLabel = t("History location", "Lokasi riwayat")
+    val loadVpsHistory = t("Load saved VPS chats", "Muat riwayat obrolan VPS")
     val activeRouteLabel = t("Selected model route", "Rute model terpilih")
     val toolFreeBadge = t("Text only (no tools)", "Hanya teks (tanpa alat)")
     val toolFreeHint = t(
@@ -265,6 +266,12 @@ internal class ChatLabels(private val id: Boolean) {
         "pref_updated" -> t("Future chat default updated. Existing conversations were not moved.", "Bawaan obrolan berikutnya diperbarui. Obrolan yang ada tidak dipindahkan.")
         "ollama_step_ok" -> t("Approved step completed (${detail ?: "ok"}).", "Langkah yang disetujui selesai (${detail ?: "ok"}).")
         "ollama_step_failed" -> t("Step did not complete (${detail ?: "error"}). Existing installation preserved.", "Langkah belum selesai (${detail ?: "error"}). Instalasi yang ada dipertahankan.")
+        "no_route" -> t("No model route selected. Open Providers to configure a route first.", "Belum ada rute model yang dipilih. Buka Penyedia untuk mengatur rute terlebih dahulu.")
+        "incomplete_saved" -> t("Partial reply saved as incomplete. Check the route before retrying.", "Balasan sebagian disimpan sebagai belum lengkap. Periksa rute sebelum mencoba lagi.")
+        "vps_load_issue" -> t("Could not load VPS Chat history right now. Reconnect and try again.", "Riwayat Chat VPS belum dapat dimuat saat ini. Hubungkan ulang lalu coba lagi.")
+        "route_invalid" -> t("Selected model route is invalid or changed. Review it in Providers.", "Rute model terpilih tidak valid atau berubah. Periksa kembali di Penyedia.")
+        "rejected_before_inference" -> t("Request blocked before reaching the model. Check host, origin, and route settings.", "Permintaan diblokir sebelum dikirim ke model. Periksa host, origin, dan pengaturan rute.")
+        "inference_rejected" -> t("Model request was rejected by the endpoint. Check credentials and model name.", "Permintaan model ditolak oleh endpoint. Periksa kredensial dan nama model.")
         else -> detail ?: key
     }
 }

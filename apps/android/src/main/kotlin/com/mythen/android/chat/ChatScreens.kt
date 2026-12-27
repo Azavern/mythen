@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -94,6 +95,7 @@ import com.mythen.android.ui.SurfaceCard
 import com.mythen.core.chat.ChatRole
 import com.mythen.core.chat.ChatScope
 import com.mythen.core.chat.ChatStoreKind
+import com.mythen.core.chat.VpsStepKind
 import com.mythen.core.chat.InferencePreview
 import com.mythen.core.chat.LocalModelCatalog
 import com.mythen.core.chat.ModelRouteProfile
@@ -155,12 +157,14 @@ fun ChatScreen(
     isIndonesian: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadVpsHistory: () -> Unit,
     onOpenProviders: () -> Unit,
     onSelectConversation: (ChatScope) -> Unit,
     onCreateConversation: (title: String?, storeKind: ChatStoreKind) -> Unit,
     onSetDefaultStorePreference: (ChatStoreKind) -> Unit,
     onDraftChange: (conversationId: String, text: String) -> Unit,
     onSendMessage: () -> Unit,
+    onCloseConversation: (ChatScope) -> Unit,
     onRetrySave: (conversationId: String, messageId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -168,15 +172,18 @@ fun ChatScreen(
     val semantic = MythenThemeDefaults.semanticColors
     val context = LocalContext.current
 
-    var showNewChatDialog by rememberSaveable { mutableStateOf(false) }
-    var copiedSnippetText by rememberSaveable { mutableStateOf<String?>(null) }
+    var showNewChatDialog by remember(state.profileId) { mutableStateOf(false) }
+    var copiedSnippetText by remember(state.selectedConversationScope) { mutableStateOf<String?>(null) }
 
     val selectedRoute = remember(state.routes, state.selectedRouteId) {
         state.routes.firstOrNull { it.id == state.selectedRouteId } ?: state.routes.firstOrNull()
     }
     val activeScope = state.selectedConversationScope
     val activeStoreKind = activeScope?.storeKind ?: state.defaultStoreKind
-    val currentDraft = activeScope?.let { state.draftByConversation[it.conversationId] }.orEmpty()
+    val selected = state.conversations.firstOrNull { it.scope == activeScope }
+    val restored = activeScope?.profileId == "local-device"
+    val readOnly = restored || selected?.active == false
+    val currentDraft = if (readOnly) "" else activeScope?.let { state.draftByConversation[it.conversationId] }.orEmpty()
 
     MythenScaffold(
         modifier = modifier,
@@ -217,11 +224,11 @@ fun ChatScreen(
                     icon = Icons.Rounded.WarningAmber,
                     tone = StatusTone.WARNING,
                 )
-                return@Column
+                if (state.conversations.isEmpty()) return@Column
             }
 
             // Explicit destination & storage card (UI-08, FR-035, SEC-010).
-            SurfaceCard(contentSpacing = MythenSpacing.sm) {
+            if (state.profileId != null) SurfaceCard(contentSpacing = MythenSpacing.sm) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -259,6 +266,15 @@ fun ChatScreen(
                     value = labels.storeKindLabel(activeStoreKind),
                 )
 
+                if (state.historyRequest != null) {
+                    SecondaryTonalButton(
+                        text = labels.loadVpsHistory + " · " + state.historyDestination.orEmpty(),
+                        icon = Icons.Rounded.Dns,
+                        enabled = !state.loadingConversations && !state.sendingMessage,
+                        onClick = onLoadVpsHistory,
+                    )
+                }
+
                 Text(
                     text = labels.toolFreeHint,
                     style = MaterialTheme.typography.bodySmall,
@@ -293,7 +309,7 @@ fun ChatScreen(
                 )
             }
 
-            if (!state.vpsConnected) {
+            if (state.profileId != null && !state.vpsConnected) {
                 StatusBanner(
                     text = labels.vpsOfflineNotice,
                     icon = Icons.Rounded.CloudOff,
@@ -301,7 +317,7 @@ fun ChatScreen(
                 )
             }
 
-            if (selectedRoute == null) {
+            if (state.profileId != null && selectedRoute == null) {
                 StatusBanner(
                     text = labels.noRouteSelected,
                     icon = Icons.Rounded.WarningAmber,
@@ -353,7 +369,9 @@ fun ChatScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = labels.storeKindLabel(conv.scope.storeKind),
+                                            text = if (conv.scope.profileId == "local-device") {
+                                                if (isIndonesian) "Dipulihkan di perangkat" else "Restored on device"
+                                            } else labels.storeKindLabel(conv.scope.storeKind),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = semantic.subtleText,
                                             maxLines = 1,
@@ -372,6 +390,23 @@ fun ChatScreen(
                         }
                     }
                 }
+            }
+
+            if (readOnly) {
+                Text(
+                    text = if (isIndonesian) "Hanya baca. Buat percakapan baru untuk mengirim pesan."
+                        else "Read only. Start a new conversation to send a message.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (activeScope != null && selected?.active == true && !selected.hasUnresolvedSave &&
+                !state.sendingMessage && currentDraft.isBlank() && state.selectedConversationRevision > 0
+            ) {
+                QuietTextButton(
+                    text = if (isIndonesian) "Tutup percakapan dan jadikan hanya baca"
+                        else "Close conversation and make it read-only",
+                    onClick = { onCloseConversation(activeScope) },
+                )
             }
 
             if (state.loadingConversations) {
@@ -556,7 +591,7 @@ fun ChatScreen(
                 value = currentDraft,
                 onValueChange = { onDraftChange(composerScopeId, it) },
                 modifier = Modifier.weight(1f),
-                enabled = !state.sendingMessage && state.profileId != null && selectedRoute != null,
+                enabled = !readOnly && !state.sendingMessage && state.profileId != null && selectedRoute != null,
                 placeholder = { Text(labels.promptPlaceholder) },
                 maxLines = 4,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -620,7 +655,7 @@ private fun NewConversationDialog(
     onDismiss: () -> Unit,
     onCreate: (title: String?, kind: ChatStoreKind, makeDefault: Boolean) -> Unit,
 ) {
-    var titleText by rememberSaveable { mutableStateOf("") }
+    var titleText by remember { mutableStateOf("") }
     var chosenKindName by rememberSaveable { mutableStateOf(defaultStoreKind.name) }
     var makeDefault by rememberSaveable { mutableStateOf(false) }
 
@@ -718,9 +753,9 @@ fun ChatProvidersScreen(
     val labels = remember(isIndonesian) { ChatLabels(isIndonesian) }
     val semantic = MythenThemeDefaults.semanticColors
 
-    var editingRouteId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showEditSheet by rememberSaveable { mutableStateOf(false) }
-    var previewRouteId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingRouteId by remember(state.profileId) { mutableStateOf<String?>(null) }
+    var showEditSheet by remember(state.profileId) { mutableStateOf(false) }
+    var previewRouteId by remember(state.profileId) { mutableStateOf<String?>(null) }
 
     val routeBeingEdited = remember(editingRouteId, state.routes) {
         editingRouteId?.let { id -> state.routes.firstOrNull { it.id == id } }
@@ -748,6 +783,7 @@ fun ChatProvidersScreen(
                 text = labels.inferenceOutcomeMessage(res.outcome),
                 icon = if (res.verified) Icons.Rounded.Verified else Icons.Rounded.WarningAmber,
                 tone = if (res.verified) StatusTone.SUCCESS else StatusTone.WARNING,
+                politeLiveRegion = true,
             )
         }
 
@@ -906,6 +942,7 @@ fun ChatProvidersScreen(
                     text = "${labels.interruptedDownloadTitle}: ${rec.note}",
                     icon = Icons.Rounded.WarningAmber,
                     tone = StatusTone.WARNING,
+                    politeLiveRegion = true,
                 )
             }
 
@@ -915,6 +952,7 @@ fun ChatProvidersScreen(
                         text = "${labels.blockReasonLabel(plan.reason)}: ${plan.explanation}",
                         icon = Icons.Rounded.ErrorOutline,
                         tone = StatusTone.DANGER,
+                        politeLiveRegion = true,
                     )
                     if (plan.smallerAlternatives.isNotEmpty()) {
                         Text(
@@ -950,6 +988,7 @@ fun ChatProvidersScreen(
                     }
                 }
                 is VpsModelPlanOutcome.Ready -> {
+                    val nextStep = plan.steps.firstOrNull { it.disposition == StepDisposition.APPROVAL_REQUIRED }
                     plan.steps.forEach { step ->
                         key(step.stepId) {
                             Surface(
@@ -990,25 +1029,30 @@ fun ChatProvidersScreen(
                                             },
                                         )
                                     }
-                                    Text(
-                                        text = step.title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    Text(
-                                        text = step.effectSummary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = semantic.subtleText,
-                                    )
-                                    val cmdPreview = step.commandPreview
-                                    if (!cmdPreview.isNullOrBlank()) {
-                                        CodeBlock(text = cmdPreview, scrollableHorizontally = true)
+                                    val manual = step.kind == VpsStepKind.RUNTIME_CHECK_OR_INSTALL ||
+                                        step.kind == VpsStepKind.SERVICE_IMPACT_AND_PRIVACY
+                                    if (manual && step.disposition == StepDisposition.APPROVAL_REQUIRED) {
+                                        Text(
+                                            text = if (isIndonesian)
+                                                "Ikuti panduan Linux di https://docs.ollama.com/linux pada VPS Anda. Periksa sumber dan izin sebelum instalasi. Batasi layanan ke 127.0.0.1:11434 tanpa mengganggu sesi aktif, lalu periksa kapasitas lagi."
+                                            else
+                                                "Follow https://docs.ollama.com/linux on your VPS. Review the source and privileges before installing. Keep the service on 127.0.0.1:11434 without interrupting active sessions, then check capacity again.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    } else {
+                                        Text(text = step.title, style = MaterialTheme.typography.bodyMedium)
+                                        Text(text = step.effectSummary, style = MaterialTheme.typography.bodySmall)
+                                        val cmdPreview = step.commandPreview
+                                        if (!cmdPreview.isNullOrBlank()) {
+                                            CodeBlock(text = cmdPreview, scrollableHorizontally = true)
+                                        }
                                     }
-                                    if (step.disposition == StepDisposition.APPROVAL_REQUIRED) {
+                                    if (!manual && step === nextStep && !step.disruptiveToExistingSessions) {
                                         val running = state.ollamaRunningStepId == step.stepId
                                         PrimaryButton(
                                             text = labels.approveThisStep,
                                             loading = running,
-                                            enabled = state.vpsConnected && state.ollamaRunningStepId == null,
+                                            enabled = state.vpsConnected && !state.ollamaInspecting && state.ollamaRunningStepId == null,
                                             onClick = { onApproveAndRunOllamaStep(step) },
                                         )
                                     }
@@ -1097,16 +1141,16 @@ internal fun ProviderSetupSheet(
     val semantic = MythenThemeDefaults.semanticColors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var presetName by rememberSaveable(initialRoute?.id) {
+    var presetName by remember(initialRoute?.id) {
         mutableStateOf((initialRoute?.preset ?: ProviderPreset.CUSTOM_COMPATIBLE).name)
     }
-    var baseUrl by rememberSaveable(initialRoute?.id) {
+    var baseUrl by remember(initialRoute?.id) {
         mutableStateOf(initialRoute?.baseUrl ?: "https://")
     }
-    var model by rememberSaveable(initialRoute?.id) {
+    var model by remember(initialRoute?.id) {
         mutableStateOf(initialRoute?.model ?: "")
     }
-    var credRef by rememberSaveable(initialRoute?.id) {
+    var credRef by remember(initialRoute?.id) {
         mutableStateOf(initialRoute?.credentialRefName ?: "")
     }
 
@@ -1131,6 +1175,7 @@ internal fun ProviderSetupSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = MythenSpacing.lg)
                 .padding(bottom = MythenSpacing.xl),
@@ -1179,12 +1224,14 @@ internal fun ProviderSetupSheet(
                     text = labels.originRejectionMessage(originCheck.reason),
                     icon = Icons.Rounded.ErrorOutline,
                     tone = StatusTone.DANGER,
+                    politeLiveRegion = true,
                 )
             } else if (originChangedFromSaved && initialRoute?.credentialRefName != null) {
                 StatusBanner(
                     text = labels.originChangeWarning,
                     icon = Icons.Rounded.WarningAmber,
                     tone = StatusTone.WARNING,
+                    politeLiveRegion = true,
                 )
             }
 

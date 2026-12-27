@@ -12,6 +12,7 @@ import com.jcraft.jsch.Session
 import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UserAuthNone
 import com.jcraft.jsch.UserInfo
+import com.mythen.core.agent.LiveAgentTransport
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -19,6 +20,7 @@ import java.io.OutputStream
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -432,18 +434,34 @@ private class VerifiedConnection(
         }
     }
 
+    override fun openTerminal(cols: Int, rows: Int): TerminalChannel = openPty(null, cols, rows)
+
+    override fun openPtyCommand(command: String, cols: Int, rows: Int): TerminalChannel =
+        openPty(command, cols, rows)
+
     @Synchronized
-    override fun openTerminal(cols: Int, rows: Int): TerminalChannel {
+    private fun openPty(command: String?, cols: Int, rows: Int): TerminalChannel {
         if (!active) throw SshFailure(SshProblem.UNREACHABLE)
         val safeCols = cols.coerceIn(MIN_PTY_COLS, MAX_PTY_COLS)
         val safeRows = rows.coerceIn(MIN_PTY_ROWS, MAX_PTY_ROWS)
-        var channel: ChannelShell? = null
+        var channel: com.jcraft.jsch.Channel? = null
         try {
-            val shell = session.openChannel("shell") as ChannelShell
+            val shell = session.openChannel(if (command == null) "shell" else "exec")
             channel = shell
-            shell.setPty(true)
-            shell.setPtyType("xterm-256color")
-            shell.setPtySize(safeCols, safeRows, 0, 0)
+            when (shell) {
+                is ChannelShell -> {
+                    shell.setPty(true)
+                    shell.setPtyType("xterm-256color")
+                    shell.setPtySize(safeCols, safeRows, 0, 0)
+                }
+                is ChannelExec -> {
+                    shell.setCommand(requireNotNull(command))
+                    shell.setPty(true)
+                    shell.setPtyType("xterm-256color")
+                    shell.setPtySize(safeCols, safeRows, 0, 0)
+                }
+                else -> throw SshFailure(SshProblem.UNSUPPORTED)
+            }
             val stdout = shell.inputStream
             val stdin = shell.outputStream
             shell.connect(5_000)
@@ -482,7 +500,10 @@ private class VerifiedConnection(
                     val boundedCols = cols.coerceIn(MIN_PTY_COLS, MAX_PTY_COLS)
                     val boundedRows = rows.coerceIn(MIN_PTY_ROWS, MAX_PTY_ROWS)
                     try {
-                        shell.setPtySize(boundedCols, boundedRows, 0, 0)
+                        when (shell) {
+                            is ChannelShell -> shell.setPtySize(boundedCols, boundedRows, 0, 0)
+                            is ChannelExec -> shell.setPtySize(boundedCols, boundedRows, 0, 0)
+                        }
                     } catch (_: Exception) {
                         // Channel may have closed concurrently while resizing.
                     }
@@ -509,6 +530,42 @@ private class VerifiedConnection(
         } catch (_: Exception) {
             channel?.disconnect()
             throw SshFailure(if (active) SshProblem.SHELL_DENIED else SshProblem.UNREACHABLE)
+        }
+    }
+
+    override fun openCodexChannel(): LiveAgentTransport {
+        if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+        var pending: ChannelExec? = null
+        try {
+            val exec = session.openChannel("exec") as ChannelExec
+            pending = exec
+            exec.setCommand("codex app-server --listen stdio://")
+            exec.setPty(false)
+            exec.setInputStream(null)
+            // stderr must never share the decision stream or wait for a diagnostics consumer.
+            exec.setErrStream(object : OutputStream() {
+                override fun write(b: Int) = Unit
+                override fun write(b: ByteArray, off: Int, len: Int) = Unit
+            }, true)
+            val stream = CodexStdio(
+                stdin = exec.outputStream,
+                connected = { active && exec.isConnected && !exec.isClosed },
+                disconnect = { exec.disconnect() },
+            )
+            exec.setOutputStream(stream.stdout)
+            runWithDeadline(10_000L, { exec.disconnect() }) { exec.connect(10_000) }
+            if (!stream.active) throw SshFailure(SshProblem.UNREACHABLE)
+            pending = null
+            return stream
+        } catch (failure: SshFailure) {
+            throw failure
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw SshFailure(SshProblem.CANCELLED)
+        } catch (_: Exception) {
+            throw SshFailure(if (active) SshProblem.SHELL_DENIED else SshProblem.UNREACHABLE)
+        } finally {
+            runCatching { pending?.disconnect() }
         }
     }
 
@@ -649,6 +706,121 @@ private class VerifiedConnection(
         const val MAX_PTY_COLS = 500
         const val MIN_PTY_ROWS = 5
         const val MAX_PTY_ROWS = 200
+    }
+}
+
+/**
+ * JSch delivers stdout on the shared SSH session reader. Never wait there for a consumer:
+ * overload terminates this run instead of blocking other channels or silently dropping a decision.
+ * A single protocol reader validates JSON and the current thread, turn and request above this layer.
+ */
+internal class CodexStdio(
+    private val stdin: OutputStream,
+    private val connected: () -> Boolean,
+    private val disconnect: () -> Unit,
+) : LiveAgentTransport {
+    private val closed = AtomicBoolean()
+    private val writer = Any()
+    private val eof = ByteArray(0)
+    private val frames = ArrayBlockingQueue<ByteArray>(1025) // one slot reserved for EOF
+    private val queuedBytes = AtomicInteger()
+    @Volatile private var ended = false
+    @Volatile private var invalid = false
+    override val active: Boolean get() = !closed.get() && !ended && connected()
+
+    val stdout: OutputStream = object : OutputStream() {
+        private val line = ByteArrayOutputStream()
+        private var cr = false
+
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+        @Synchronized
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (closed.get() || ended) return
+            for (i in off until off + len) {
+                val byte = b[i].toInt() and 255
+                when {
+                    byte == 10 -> {
+                        cr = false
+                        if (line.size() == 0 || frames.remainingCapacity() <= 1 ||
+                            queuedBytes.addAndGet(line.size()) > 2 * MAX_FRAME
+                        ) return fail()
+                        frames.offer(line.toByteArray())
+                        line.reset()
+                    }
+                    cr -> return fail()
+                    byte == 13 -> cr = true
+                    (byte < 32 && byte != 9) || line.size() == MAX_FRAME -> return fail()
+                    else -> line.write(byte)
+                }
+            }
+        }
+
+        private fun fail() {
+            invalid = true
+            ended = true
+            frames.clear()
+            frames.offer(eof)
+        }
+
+        @Synchronized
+        override fun close() {
+            if (ended) return
+            if (line.size() > 0 || cr) return fail()
+            ended = true
+            frames.offer(eof)
+        }
+    }
+
+    override fun readLine(): String? {
+        if (closed.get()) return null
+        try {
+            val frame = frames.take()
+            if (invalid) throw IOException()
+            if (frame === eof || closed.get()) {
+                close()
+                return null
+            }
+            queuedBytes.addAndGet(-frame.size)
+            return frame.decodeToString(throwOnInvalidSequence = true)
+        } catch (failure: Exception) {
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
+            close()
+            throw IOException("Invalid or interrupted Codex frame")
+        }
+    }
+
+    override fun writeLine(jsonLine: String) = synchronized(writer) {
+        try {
+            if (!active || jsonLine.length !in 1..MAX_FRAME ||
+                jsonLine.any { it < ' ' && it != '\t' }
+            ) throw IOException()
+            val bytes = jsonLine.encodeToByteArray(throwOnInvalidSequence = true)
+            if (bytes.size > MAX_FRAME) throw IOException()
+            runWithDeadline(15_000L, { close() }) {
+                if (!active) throw IOException()
+                stdin.write(bytes)
+                stdin.write(10)
+                stdin.flush()
+            }
+        } catch (_: Exception) {
+            // The peer might already have received bytes. Nothing here retries or reattaches.
+            close()
+            throw IOException("Codex write unconfirmed")
+        }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        synchronized(stdout) {
+            frames.clear()
+            frames.offer(eof)
+        }
+        runCatching { disconnect() }
+    }
+
+    private companion object {
+        const val MAX_FRAME = 1024 * 1024
     }
 }
 

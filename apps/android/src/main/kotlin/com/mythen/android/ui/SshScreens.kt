@@ -1430,6 +1430,7 @@ private fun VerifyHostSection(
                 text = if (isIndonesian) "Cocok dengan server. Siap disimpan." else "Matches server. Ready to save.",
                 icon = Icons.Rounded.CheckCircle,
                 tone = StatusTone.SUCCESS,
+                politeLiveRegion = true,
             )
         } else if (mismatch) {
             StatusBanner(
@@ -1447,6 +1448,7 @@ private fun VerifyHostSection(
                 },
                 icon = Icons.Rounded.Info,
                 tone = StatusTone.WARNING,
+                politeLiveRegion = true,
             )
         }
 
@@ -1730,6 +1732,7 @@ private fun SignInSection(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(MythenSpacing.controlRadius))
                                 .clickable(role = Role.Button) { showRawPublicKey = !showRawPublicKey }
+                                .heightIn(min = MythenSpacing.minTouch)
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2261,7 +2264,7 @@ private fun ConnectedHostSection(
                 }
                 IconButton(
                     onClick = { showInspectInfo = true },
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(MythenSpacing.minTouch),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Info,

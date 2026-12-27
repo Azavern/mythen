@@ -1,5 +1,7 @@
 package com.mythen.core.alerts
 
+import com.mythen.core.ssh.ExecResult
+import com.mythen.core.ssh.SshConnection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -9,6 +11,45 @@ import org.junit.Test
 
 class AlertsAndTelegramTest {
     private val baseNowMs = 1_760_000_000_000L
+
+    @Test
+    fun `VPS proof stays scoped and uncertain test dispatch consumes its permission`() {
+        var sent = 0
+        val pairing = TelegramPairingManager(clock = { baseNowMs })
+        val recipient = TelegramRecipient(42L, TelegramChatType.PRIVATE)
+        val challenge = (pairing.startChallenge("owner", "a", recipient) as PairingActionResult.Ok).challenge!!
+        val ssh = object : SshConnection {
+            override val active = true
+            override fun inspect() = error("Unexpected inspection")
+            override fun close() = Unit
+            override fun execCommand(command: String, stdin: ByteArray?, timeoutMs: Long, maxOutputBytes: Int): ExecResult {
+                assertFalse(command.contains(challenge.code))
+                sent++
+                return if (sent == 1) {
+                    assertTrue(stdin!!.decodeToString().contains(challenge.code))
+                    ExecResult(0, "verified".encodeToByteArray(), byteArrayOf(), false)
+                } else {
+                    // A partial answer cannot prove service acceptance.
+                    ExecResult(0, "accepted".encodeToByteArray(), byteArrayOf(), true)
+                }
+            }
+        }
+        val vps = VpsTelegram(ssh, "a")
+        val config = VpsTelegram.Binding(42, 1, "42.0", false)
+        assertFalse(vps.verify(config, challenge.copy(profileId = "b")))
+        assertFalse(vps.verify(config.copy(recipient = 43), challenge))
+        assertEquals(0, sent)
+        assertTrue(vps.verify(config, challenge))
+        pairing.verifyChallengeResponse(challenge.challengeId, challenge.code, "owner", "a", recipient)
+        repeat(2) {
+            val result = pairing.sendPairingTest("owner", "a", true, AlertLocale.EN) { _, _ ->
+                vps.test(config, AlertLocale.EN)
+            }
+            assertTrue(result is PairingActionResult.Rejected)
+        }
+        assertEquals(2, sent)
+        assertFalse(pairing.route("owner", "a").testAcceptedByService)
+    }
 
     @Test
     fun `android permission denied emits zero system alerts while keeping Activity intact`() {

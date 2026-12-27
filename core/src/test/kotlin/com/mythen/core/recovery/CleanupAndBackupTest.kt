@@ -1,5 +1,15 @@
 package com.mythen.core.recovery
 
+import com.mythen.core.ProtectedStorage
+import com.mythen.core.StorageReadResult
+import com.mythen.core.chat.ChatConversation
+import com.mythen.core.chat.ChatMessage
+import com.mythen.core.chat.ChatRole
+import com.mythen.core.chat.ChatScope
+import com.mythen.core.chat.ChatStoreKind
+import com.mythen.core.chat.DeviceEncryptedChatStore
+import com.mythen.core.chat.SaveState
+import com.mythen.core.chat.StoreResult
 import com.mythen.core.ssh.HostPin
 import com.mythen.core.ssh.SshProfile
 import com.mythen.core.ssh.SshTarget
@@ -530,6 +540,14 @@ class CleanupAndBackupTest {
         """.trimIndent()
 
         val forgedArchive = MythenArchiveCodec.encryptRawPayloadForTest(craftedJson, passphrase, fastKdf)
+        val inconsistent = MythenArchiveCodec.encryptRawPayloadForTest(
+            craftedJson.replace("\"sshProfilesCount\": 1", "\"sshProfilesCount\": 2"), passphrase, fastKdf,
+        )
+        assertTrue(
+            MythenArchiveCodec.previewRestore(
+                inconsistent, passphrase, requestedCategories = setOf(BackupCategory.SETTINGS),
+            ) is RestorePreviewResult.Rejected,
+        )
         val existingProfile = SshProfile(
             id = "33333333-3333-3333-3333-333333333333",
             label = "Existing Host",
@@ -661,5 +679,105 @@ class CleanupAndBackupTest {
         assertTrue(skipPreview.profilesToAdd.isEmpty())
         assertTrue(skipPreview.chatsToAdd.isEmpty())
         assertTrue(skipPreview.conflicts.all { it.resolution == "SKIP_IDENTICAL" })
+    }
+
+    @Test
+    fun `FR-041 automatic cleanup executes without prompt then revocation restores confirmation mode`() {
+        val manager = PersonalRetentionManager(clock = { fixedNowMs })
+        val policy = RetentionPolicy(storeId = "vps-store-a", maxAgeDays = 30, policyRevision = 1)
+        val scope = CleanupScope("owner-1", "ws-personal", "vps-store-a", hostConnected = true, multiClientActivityVerified = true)
+        val items = workedFixture()
+        val deleted = mutableListOf<String>()
+
+        // Opt in to automatic cleanup.
+        val autoPolicy = policy.withAutoCleanup(true)
+        manager.enableAutoCleanup("owner-1", "ws-personal", "vps-store-a", autoPolicy)
+        val autoPreview = manager.previewCleanup(autoPolicy, scope, items)
+        val autoResult = manager.commitCleanup(
+            token = autoPreview,
+            currentPolicy = autoPolicy,
+            currentScope = scope,
+            currentCandidates = items,
+            userConfirmedBatch = false,
+            executor = { candidate, _, _, _, _ ->
+                deleted.add(candidate.conversationId)
+                DeletionOutcome.CONFIRMED
+            },
+        )
+        assertEquals(CleanupCommitStatus.COMMITTED, autoResult.status)
+        assertEquals(listOf("c-45d"), deleted)
+
+        // Revoke automatic cleanup -> next batch without explicit confirmation must be refused.
+        manager.revokeAutoCleanup("owner-1", "ws-personal", "vps-store-a")
+        assertNull(manager.activeAutoGrant("owner-1", "ws-personal", "vps-store-a"))
+        val remaining = items.filterNot { it.conversationId == "c-45d" } +
+            RetentionCandidate("c-60d", revision = 1, byteSize = 10 * mb, lastUpdatedMs = fixedNowMs - 60 * MILLIS_PER_DAY, active = false, principal = "owner-1", workspace = "ws-personal", storeId = "vps-store-a")
+        val nextPolicy = autoPolicy.withAutoCleanup(false)
+        val refusedPreview = manager.previewCleanup(nextPolicy, scope, remaining)
+        val refused = manager.commitCleanup(
+            token = refusedPreview,
+            currentPolicy = nextPolicy,
+            currentScope = scope,
+            currentCandidates = remaining,
+            userConfirmedBatch = false,
+            executor = { _, _, _, _, _ -> throw AssertionError("Must not delete after revocation without confirmation") },
+        )
+        assertEquals(CleanupCommitStatus.REJECTED_REVOKED, refused.status)
+
+        // Explicit confirmation succeeds in confirmation mode.
+        val confirmedPreview = manager.previewCleanup(nextPolicy, scope, remaining)
+        val confirmed = manager.commitCleanup(
+            token = confirmedPreview,
+            currentPolicy = nextPolicy,
+            currentScope = scope,
+            currentCandidates = remaining,
+            userConfirmedBatch = true,
+            executor = { candidate, _, _, _, _ ->
+                deleted.add(candidate.conversationId)
+                DeletionOutcome.CONFIRMED
+            },
+        )
+        assertEquals(CleanupCommitStatus.COMMITTED, confirmed.status)
+        assertEquals(listOf("c-45d", "c-60d"), deleted)
+    }
+
+    @Test
+    fun `FR-044 removeImportedThreads rolls back only newly added threads leaving pre-existing chats intact`() {
+        val storage = object : ProtectedStorage {
+            var data: ByteArray? = null
+            var backup: ByteArray? = null
+            override fun read(): StorageReadResult = data?.let { StorageReadResult.Ok(it.copyOf()) } ?: StorageReadResult.Missing
+            override fun writeAtomic(bytes: ByteArray): Boolean {
+                data = bytes.copyOf()
+                return true
+            }
+            override fun readBackup(): StorageReadResult = backup?.let { StorageReadResult.Ok(it.copyOf()) } ?: StorageReadResult.Missing
+            override fun writeBackup(bytes: ByteArray): Boolean {
+                backup = bytes.copyOf()
+                return true
+            }
+        }
+        val store = DeviceEncryptedChatStore(storage = storage)
+        val existingScope = ChatScope("owner", "local", "personal", ChatStoreKind.DEVICE_ENCRYPTED, "existing-1")
+        val existing = ChatConversation(
+            scope = existingScope,
+            title = "Existing Thread",
+            revision = 1L,
+            createdAtMs = fixedNowMs - 10_000L,
+            updatedAtMs = fixedNowMs - 5_000L,
+            messages = listOf(ChatMessage("m-existing", ChatRole.USER, "keep me", SaveState.SAVED, fixedNowMs - 5_000L, fixedNowMs - 5_000L)),
+            active = false,
+        )
+        assertTrue(store.importDeviceThreads(listOf(existing)) is StoreResult.Ok)
+
+        val importedScope = ChatScope("owner", "local", "personal", ChatStoreKind.DEVICE_ENCRYPTED, "imported-1")
+        val imported = existing.copy(scope = importedScope, title = "Imported Thread")
+        assertTrue(store.importDeviceThreads(listOf(imported)) is StoreResult.Ok)
+        assertEquals(2, (store.listConversations("owner", "local", "personal") as StoreResult.Ok).value.size)
+
+        // Simulate later category failure -> roll back only imported-1.
+        assertTrue(store.removeImportedThreads(setOf(importedScope)) is StoreResult.Ok)
+        val afterRollback = (store.listConversations("owner", "local", "personal") as StoreResult.Ok).value
+        assertEquals(listOf("existing-1"), afterRollback.map { it.scope.conversationId })
     }
 }

@@ -1,6 +1,6 @@
 # Mythen working state
 
-Updated 2026-12-24 · Phase 05 verified on owner phone · Ready for Phase 06
+Updated 2026-12-27 · Personal Android v1.0.0-rc.1 integrated · Pending physical phone & real-VPS qualification
 
 ## 1. Resume here
 
@@ -39,7 +39,7 @@ The working repository is [Azavern/mythen](https://github.com/Azavern/mythen). P
 
 **Gate 3 handoff.** In response to the [consistency audit](audits/2026-12-23-consistency.md) at `4ee7401`, the owner directed engineering to plan every phase now and raise only consequential decisions. The [provider](../research/providers.md) and [platform](../research/platforms.md) notes distinguish example defaults and menu paths from requirements. This authorization covers planning through release readiness. Implementation, live access, spending and publication have separate boundaries.
 
-**Delivery plan.** The matrix links each requirement to one proposed plan. Phase 01 is an investigation. Phases 02–11 target 43 personal features and ten quality requirements. Phases 12–13 cover five collaboration requirements. Phases 14 and 15 cover Windows and Android local Chat in an open order. Use the [release and maintenance plan](../planning/RELEASE.md) at each milestone.
+**Delivery plan.** The matrix links each requirement to one proposed plan. Phase 01 is an investigation. Phases 02 to 11 target 43 personal features and ten quality requirements. Phases 12 and 13 cover five collaboration requirements. Phases 14 and 15 cover Windows and Android local Chat in an open order. Use the [release and maintenance plan](../planning/RELEASE.md) at each milestone.
 
 **Agent guide walkthroughs at approval.** These are document checks only. The table shows primary references. Use the matrix for dependent screens, components and controls.
 
@@ -106,3 +106,12 @@ See [phase-05-agents.md](../implementation/phase-05-agents.md). Collapsible acti
 - [VERIFIED: `adb -d` physical Android 12 (API 31, `arm64-v8a`) phone over USB, 2026-12-24] Install `Success`, cold launch `3485 ms`, zero `logcat` errors.
 - [VERIFIED: owner physical-phone check, 2026-12-24] Owner completed interactive review of collapsible active sessions, `Review server check` info popup, `UI-09` AI CLI guides (info popup and `FR-026` cancel preview), and labeled `[SIMULATED]` `UI-07` supervision screen.
 - [UNTESTED] Live authorized Codex/Claude Code/Antigravity daemons remain open before promoting `FR-016`, `FR-017`, `FR-019`, and `FR-026` from `IMPLEMENTED` to `VERIFIED`.
+
+## 11. Personal Android v1.0.0-rc.1 integration checks on 27 December 2026
+
+See [phase-11-personal.md](../implementation/phase-11-personal.md) and phase records 06 through 10. Continued from Codex's `codex/personal-integration` tree (based on `fba8bc8`). Added `FR-041` automatic cleanup execution/revocation, compensating multi-store restore rollback (`FR-044`), `QualificationAuditTest` (`NFR-005`, `NFR-008`), and EN/ID + accessibility (`48.dp` targets, `liveRegion`, `imePadding`, scrollability) hardening.
+
+- [VERIFIED: `.\gradlew.bat :core:test --offline --no-daemon`, 2026-12-27] 128/128 JUnit 4 tests passed (0 failures, 0 errors, 0 skipped).
+- [VERIFIED: `node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs`, 2026-12-27] 28/28 passed.
+- [VERIFIED: `.\gradlew.bat :apps:android:assembleDebug :apps:android:assembleRelease :apps:android:lintDebug :apps:android:lintRelease --offline --no-daemon`, 2026-12-27] `BUILD SUCCESSFUL in 2m 36s`; R8 release APK (`4610535` bytes, SHA-256 `b4f4be983da671667d06a9e55e95be35eaa965ceea3613900f77864b351def82`) and debug APK (`24007057` bytes, SHA-256 `f5875a3366982e386028278e4f76165a74622b2ebfce92a892cfb6e09662edab`) produced; `aapt2 dump permissions` shows `INTERNET` and `POST_NOTIFICATIONS` only.
+- [UNTESTED] Physical USB phone (`adb -d`) upgrade-install, `NFR-003` latency, `NFR-006` 200% font scale and TalkBack walkthrough, `NFR-010` process death and endurance, and live real-VPS end-to-end checks remain pending device connection.

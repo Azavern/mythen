@@ -506,6 +506,7 @@ class TelegramPairingManager(
     private val activeChallengeByRoute = mutableMapOf<RouteKey, String>()
     private val verifiedChallengeRoutes = mutableSetOf<RouteKey>()
 
+
     @Synchronized
     fun route(principal: String, profileId: String): TelegramRouteRecord {
         return routes.getOrPut(RouteKey(principal, profileId)) {
@@ -675,7 +676,9 @@ class TelegramPairingManager(
         val key = RouteKey(principal, profileId)
         val current = route(principal, profileId)
         val recipientId = current.recipientId
-        if (key !in verifiedChallengeRoutes || recipientId == null || recipientId <= 0L) {
+        if (key !in verifiedChallengeRoutes || current.state != TelegramRouteState.SETUP_INCOMPLETE ||
+            recipientId == null || recipientId <= 0L
+        ) {
             return PairingActionResult.Rejected(PairingRejectionReason.SETUP_INCOMPLETE, current)
         }
         if (!separateTestConsent) {
@@ -683,6 +686,7 @@ class TelegramPairingManager(
         }
 
         val testText = GenericNotificationFormatter.formatTelegramPairingTest(locale)
+        verifiedChallengeRoutes.remove(key)
         val result = transport.send(recipientId, testText)
         return if (result == TransportResult.ACCEPTED) {
             val updated = current.copy(
@@ -1172,141 +1176,6 @@ object VpsTelegramScriptGenerator {
         require(safeConfigPathRegex.matches(configPath)) { "unsafe_config_path" }
         require(!configPath.contains("..")) { "config_path_traversal_rejected" }
 
-        return """
-#!/usr/bin/env python3
-'''Mythen optional VPS Telegram alert sender (fixed templates only, no inbound commands).'''
-import json
-import os
-import re
-import stat
-import sys
-import urllib.error
-import urllib.request
-
-CONFIG_PATH = os.path.expanduser("$configPath")
-MAX_STDIN_BYTES = 4096
-TOKEN_URL_RE = re.compile(r"(https?://api\.telegram\.org/bot)[^/\s?#]+", re.IGNORECASE)
-
-TEMPLATES = {
-    "en": {
-        "input_requested": "A session needs your input. Open Mythen.",
-        "task_completed": "A task finished. Open Mythen for details.",
-        "task_failed": "A task needs attention. Open Mythen.",
-    },
-    "id": {
-        "input_requested": "Sebuah sesi memerlukan masukan Anda. Buka Mythen.",
-        "task_completed": "Sebuah tugas telah selesai. Buka Mythen untuk detail.",
-        "task_failed": "Sebuah tugas memerlukan perhatian. Buka Mythen.",
-    },
-}
-
-
-class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise ValueError("redirect_blocked")
-
-
-def redact(text):
-    return TOKEN_URL_RE.sub(r"\1[REDACTED]", str(text))
-
-
-def load_config(path):
-    st = os.lstat(path)
-    if stat.S_ISLNK(st.st_mode):
-        raise PermissionError("config_symlink_rejected")
-    if not stat.S_ISREG(st.st_mode):
-        raise PermissionError("config_not_regular_file")
-    if st.st_uid != os.getuid():
-        raise PermissionError("config_owner_mismatch")
-    if (st.st_mode & 0o077) != 0:
-        raise PermissionError("config_permissions_must_be_0600")
-    with open(path, "r", encoding="utf-8") as fh:
-        return json.load(fh)
-
-
-def main():
-    if len(sys.argv) != 1:
-        sys.stderr.write("error:cli_args_not_allowed\n")
-        return 2
-    try:
-        cfg = load_config(CONFIG_PATH)
-    except Exception as exc:
-        sys.stderr.write(f"error:config:{redact(exc)}\n")
-        return 1
-
-    if not cfg.get("enabled", False):
-        sys.stdout.write("suppressed:disabled\n")
-        return 0
-
-    token = cfg.get("bot_token", "")
-    recipient_id = cfg.get("recipient_id", 0)
-    route_revision = cfg.get("route_revision", 0)
-    enabled_events = set(cfg.get("enabled_events", []))
-    locale = cfg.get("locale", "en")
-    if locale not in TEMPLATES:
-        locale = "en"
-
-    if not isinstance(token, str) or ":" not in token:
-        sys.stderr.write("error:invalid_token_config\n")
-        return 1
-    if isinstance(recipient_id, bool) or not isinstance(recipient_id, int) or recipient_id <= 0:
-        sys.stderr.write("error:invalid_private_recipient\n")
-        return 1
-
-    raw = sys.stdin.buffer.read(MAX_STDIN_BYTES + 1)
-    if len(raw) > MAX_STDIN_BYTES:
-        sys.stderr.write("error:event_too_large\n")
-        return 1
-    try:
-        event = json.loads(raw.decode("utf-8"))
-    except Exception:
-        sys.stderr.write("error:invalid_event_json\n")
-        return 1
-
-    if event.get("route_revision") != route_revision:
-        sys.stdout.write("suppressed:stale_revision\n")
-        return 0
-
-    event_type = event.get("event_type", "")
-    if event_type not in enabled_events or event_type not in TEMPLATES[locale]:
-        sys.stdout.write("suppressed:event_not_enabled\n")
-        return 0
-
-    payload = json.dumps({
-        "chat_id": recipient_id,
-        "text": TEMPLATES[locale][event_type],
-        "allow_paid_broadcast": False,
-        "disable_web_page_preview": True,
-    }).encode("utf-8")
-
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    opener = urllib.request.build_opener(NoRedirectHandler())
-    try:
-        with opener.open(req, timeout=10) as resp:
-            if 200 <= resp.status < 300:
-                sys.stdout.write("accepted\n")
-                return 0
-            sys.stdout.write("failed\n")
-            return 1
-    except urllib.error.HTTPError as exc:
-        if exc.code == 429:
-            sys.stdout.write("rate_limited\n")
-            return 1
-        sys.stderr.write(f"error:http:{exc.code}\n")
-        return 1
-    except Exception as exc:
-        sys.stderr.write(f"error:uncertain:{redact(exc)}\n")
-        return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-""".trimStart()
+        return TelegramPython.program("event", configPath)
     }
 }

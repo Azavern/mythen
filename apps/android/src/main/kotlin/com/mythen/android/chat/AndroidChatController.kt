@@ -51,6 +51,7 @@ import com.mythen.core.chat.VpsWriterMode
 import com.mythen.core.chat.renderInertChatText
 import com.mythen.core.ssh.SshProfile
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
@@ -91,6 +92,8 @@ data class ChatUiState(
     val account: String? = null,
     val workspace: String = "personal",
     val vpsConnected: Boolean = false,
+    val historyRequest: Long? = null,
+    val historyDestination: String? = null,
     val vpsWriterMode: VpsWriterMode = VpsWriterMode.UNKNOWN,
     val defaultStoreKind: ChatStoreKind = ChatStoreKind.VPS_SQLITE,
     val conversations: List<ChatConversationSummary> = emptyList(),
@@ -133,6 +136,7 @@ class AndroidChatController(
     private val connectionExecutorProvider: (String) -> RemoteCommandExecutor?,
     storage: ProtectedStorage,
     private val onStateChanged: (ChatUiState) -> Unit,
+    sharedDeviceStore: DeviceEncryptedChatStore? = null,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -144,12 +148,14 @@ class AndroidChatController(
     }
     private val stateLock = Any()
 
-    private val deviceStore = DeviceEncryptedChatStore(storage)
+    private val deviceStore = sharedDeviceStore ?: DeviceEncryptedChatStore(storage)
     private val volatileStore = VolatileMemoryChatStore()
-    private val vpsStoresByProfile = mutableMapOf<String, VpsSqliteChatStore>()
-    private val hostVerifiedByProfile = mutableMapOf<String, Boolean>()
-    private val principalByProfile = mutableMapOf<String, String>()
-    private val workspaceByProfile = mutableMapOf<String, String>()
+    private val vpsStoresByProfile = ConcurrentHashMap<String, VpsSqliteChatStore>()
+    private val profileBindings = mutableMapOf<String, SshProfile>()
+    private var historyReadGeneration: Long? = null
+    private val hostVerifiedByProfile = ConcurrentHashMap<String, Boolean>()
+    private val principalByProfile = ConcurrentHashMap<String, String>()
+    private val workspaceByProfile = ConcurrentHashMap<String, String>()
 
     private val routingVpsStore = object : ChatStore {
         override val kind: ChatStoreKind = ChatStoreKind.VPS_SQLITE
@@ -212,6 +218,19 @@ class AndroidChatController(
     private val testGate = ProviderTestCoordinator(clockMs = clockMs)
     private val vpsModelPlanner = VpsModelPlanner(clockMs = clockMs)
 
+    private var currentProfile: SshProfile? = null
+    @Volatile private var generation = 0L
+    private var refreshId = 0L
+    private fun ChatScope.isCurrent() = profileId == currentProfileId &&
+        principal == currentAccount && workspace == currentWorkspace
+
+    private fun ChatScope.isRestored() = storeKind == ChatStoreKind.DEVICE_ENCRYPTED &&
+        principal == "local-owner" && profileId == "local-device" && workspace == "personal"
+
+    fun matchesProfile(profile: SshProfile): Boolean = synchronized(stateLock) {
+        currentProfile == profile
+    }
+
     private var currentProfileId: String? = null
     private var currentHostLabel: String? = null
     private var currentAccount: String? = null
@@ -220,7 +239,7 @@ class AndroidChatController(
     private val cachedConversations = linkedMapOf<ChatScope, ChatConversation>()
     private val pendingEmptyConversations = linkedMapOf<ChatScope, String>()
     private var selectedConversationScope: ChatScope? = null
-    private val drafts = mutableMapOf<String, String>()
+    private val drafts = mutableMapOf<ChatScope, String>()
 
     private val routesByProfile = mutableMapOf<String, MutableList<ModelRouteProfile>>()
     private val selectedRouteIdByProfile = mutableMapOf<String, String>()
@@ -250,6 +269,49 @@ class AndroidChatController(
     val state: ChatUiState
         get() = latestState
 
+    // Keep each chain of writes and inference on the exact SSH handle selected at dispatch.
+    private val workerConnection = ThreadLocal<Pair<String, RemoteCommandExecutor>?>()
+
+    private fun execute(work: () -> Unit) {
+        val ticket = generation
+        val profile = currentProfileId
+        val connection = profile?.let { boundExecutor(it) }
+        workerExecutor.execute worker@{
+            if (ticket != generation || destroyed || isLocked()) return@worker
+            if (profile != null && connection != null) workerConnection.set(profile to connection)
+            try {
+                work()
+            } finally {
+                workerConnection.remove()
+            }
+        }
+    }
+
+    private fun boundExecutor(profileId: String): RemoteCommandExecutor? {
+        if (hostVerifiedByProfile[profileId] != true || profileId != currentProfileId) return null
+        val ticket = generation
+        val link = connectionExecutorProvider(profileId) ?: return null
+        return RemoteCommandExecutor { command, stdin, timeout, limit ->
+            check(!destroyed && ticket == generation && !isLocked()) { "stale_connection" }
+            link.run(command, stdin, timeout, limit)
+        }
+    }
+
+    private fun invalidateTasks() {
+        generation++
+        historyReadGeneration = null
+        refreshId++
+        loadingConversations = false
+        sendingMessage = false
+        retryingSaveMessageId = null
+        testingRoute = false
+        ollamaInspecting = false
+        ollamaRunningStepId = null
+        ollamaPlan = null
+        ollamaInspection = null
+        activeTestPreview = null
+    }
+
     fun selectProfile(
         profile: SshProfile,
         hostVerified: Boolean = profile.pin != null,
@@ -260,16 +322,29 @@ class AndroidChatController(
             return
         }
         val snapshot = synchronized(stateLock) {
+            invalidateTasks()
+            val previous = profileBindings.put(profile.id, profile.copy(savedKeyName = null, savedKeyUri = null))
+            if (previous != null && (previous.target != profile.target || previous.pin != profile.pin)) {
+                routesByProfile.remove(profile.id)
+                selectedRouteIdByProfile.remove(profile.id)
+                drafts.keys.removeAll { it.profileId == profile.id }
+                pendingEmptyConversations.keys.removeAll { it.profileId == profile.id }
+                selectedConversationScope = null
+            }
+            vpsStoresByProfile.remove(profile.id)
+            clearRemoteView()
+            currentProfile = profile
             currentProfileId = profile.id
             currentHostLabel = profile.label
             currentAccount = profile.target.account
             currentWorkspace = workspace
-            hostVerifiedByProfile[profile.id] = hostVerified
+            hostVerifiedByProfile[profile.id] = hostVerified && profile.pin != null
             principalByProfile[profile.id] = profile.target.account
             workspaceByProfile[profile.id] = workspace
             ensureDefaultRoutesLocked(profile.id)
 
             // Clear stale cross-profile test previews or Ollama inspections when switching hosts.
+            lastNotice = null
             activeTestPreview = null
             lastTestResult = null
             routeValidationError = null
@@ -278,7 +353,7 @@ class AndroidChatController(
             ollamaPlan = null
             ollamaInterruptionRecovery = null
 
-            val matchingCurrent = selectedConversationScope?.profileId == profile.id
+            val matchingCurrent = selectedConversationScope?.isCurrent() == true
             if (!matchingCurrent) {
                 selectedConversationScope = null
             }
@@ -286,6 +361,24 @@ class AndroidChatController(
             buildStateLocked()
         }
         emitOnMain(snapshot)
+        refreshConversations()
+    }
+
+    private fun clearRemoteView() {
+        cachedConversations.keys.removeAll { it.storeKind == ChatStoreKind.VPS_SQLITE }
+        if (selectedConversationScope?.storeKind == ChatStoreKind.VPS_SQLITE &&
+            selectedConversationScope !in pendingEmptyConversations
+        ) selectedConversationScope = null
+    }
+
+    /** Always obtain an explicit choice on this connection, including after a profile restore. */
+    fun loadVpsHistory(request: Long?) {
+        synchronized(stateLock) {
+            if (request == null || request != generation || destroyed || isLocked()) return
+            val profile = currentProfile ?: return
+            if (profile.pin == null || boundExecutor(profile.id) == null) return
+            historyReadGeneration = request
+        }
         refreshConversations()
     }
 
@@ -297,30 +390,43 @@ class AndroidChatController(
         val profileId: String
         val principal: String
         val workspace: String
+        val ticket: Long
+        val readRemote: Boolean
         synchronized(stateLock) {
-            profileId = currentProfileId ?: return
-            principal = currentAccount ?: return
+            ticket = ++refreshId
+            readRemote = historyReadGeneration == generation
+            profileId = currentProfileId ?: "local-device"
+            principal = currentAccount ?: "local-owner"
             workspace = currentWorkspace
             loadingConversations = true
             emitOnMain(buildStateLocked())
         }
 
-        workerExecutor.execute {
-            if (destroyed || isLocked()) return@execute
+        val operation = generation
+        execute {
             val devRes = deviceStore.listConversations(principal, profileId, workspace)
+            val restored = deviceStore.listConversations("local-owner", "local-device", "personal")
             val volRes = volatileStore.listConversations(principal, profileId, workspace)
             val executorAvailable = connectionExecutorProvider(profileId) != null
-            val vpsRes = if (executorAvailable) {
+            val vpsRes = if (readRemote && executorAvailable) {
                 vpsStoreFor(profileId)?.listConversations(principal, profileId, workspace)
             } else {
                 null
             }
 
             val snapshot = synchronized(stateLock) {
-                if (currentProfileId != profileId) {
-                    buildStateLocked()
+                if (operation != generation || ticket != refreshId || destroyed || isLocked()) {
+                    return@execute
                 } else {
-                    cachedConversations.keys.removeAll { it.profileId == profileId }
+                    cachedConversations.keys.removeAll {
+                        it.isRestored() || (it.profileId == profileId &&
+                            (it.storeKind != ChatStoreKind.VPS_SQLITE || vpsRes is StoreResult.Ok || !executorAvailable))
+                    }
+                    if (!executorAvailable) {
+                        historyReadGeneration = null
+                        clearRemoteView()
+                    }
+                    if (restored is StoreResult.Ok) restored.value.forEach { cachedConversations[it.scope] = it }
                     if (devRes is StoreResult.Ok) {
                         devRes.value.forEach { cachedConversations[it.scope] = it }
                     }
@@ -333,8 +439,8 @@ class AndroidChatController(
                     loadingConversations = false
                     if (selectedConversationScope == null) {
                         selectedConversationScope = cachedConversations.keys
-                            .firstOrNull { it.profileId == profileId }
-                            ?: pendingEmptyConversations.keys.firstOrNull { it.profileId == profileId }
+                            .firstOrNull { it.isCurrent() }
+                            ?: pendingEmptyConversations.keys.firstOrNull { it.isCurrent() }
                     }
                     if (vpsRes != null && vpsRes !is StoreResult.Ok) {
                         lastNotice = ChatNotice(
@@ -403,6 +509,8 @@ class AndroidChatController(
             return
         }
         val snapshot = synchronized(stateLock) {
+            if (!scope.isCurrent() && !scope.isRestored()) return
+            if (scope !in cachedConversations && scope !in pendingEmptyConversations) return
             selectedConversationScope = scope
             lastNotice = null
             buildStateLocked()
@@ -410,10 +518,38 @@ class AndroidChatController(
         emitOnMain(snapshot)
     }
 
+    fun closeConversation(scope: ChatScope) {
+        val revision = synchronized(stateLock) {
+            if (isLocked() || sendingMessage || scope != selectedConversationScope) return
+            if (!scope.isCurrent() && !scope.isRestored()) return
+            if (!drafts[scope].isNullOrBlank() || coordinator.allUnresolvedSaves().any { it.scope == scope }) return
+            cachedConversations[scope]?.takeIf { it.active }?.revision ?: return
+        }
+        val operation = generation
+        execute {
+            val result = coordinator.storeFor(scope.storeKind)?.closeConversation(scope, revision)
+            val snapshot = synchronized(stateLock) {
+                if (operation != generation) return@execute
+                if (result is StoreResult.Ok) {
+                    cachedConversations[scope] = result.value
+                    lastNotice = null
+                } else {
+                    lastNotice = ChatNotice("save_retry_failed", tone = ChatNoticeTone.WARNING)
+                }
+                buildStateLocked()
+            }
+            emitOnMain(snapshot)
+        }
+    }
+
     fun updateDraft(conversationId: String, text: String) {
         if (isLocked()) return
         val snapshot = synchronized(stateLock) {
-            drafts[conversationId] = text
+            val scope = selectedConversationScope ?: if (conversationId == "pending") {
+                createConversation() ?: return
+            } else return
+            if (!scope.isCurrent() || (conversationId != "pending" && scope.conversationId != conversationId)) return
+            drafts[scope] = text
             buildStateLocked()
         }
         emitOnMain(snapshot)
@@ -426,7 +562,11 @@ class AndroidChatController(
      * If saving the received assistant reply fails, preserves the reply in [SaveState.UNRESOLVED_SAVE]
      * bound strictly to its original store so [retrySave] retries only storage with zero duplicate inference.
      */
-    fun sendMessage(promptText: String? = null) {
+    fun sendMessage(
+        promptText: String? = null,
+        expectedScope: ChatScope? = state.selectedConversationScope,
+        expectedRouteId: String? = state.selectedRouteId,
+    ) {
         if (isLocked()) {
             emitLockedNotice()
             return
@@ -441,7 +581,8 @@ class AndroidChatController(
 
         synchronized(stateLock) {
             profileId = currentProfileId ?: return
-            if (sendingMessage) return
+            if (sendingMessage || expectedScope != selectedConversationScope ||
+                expectedRouteId != selectedRouteIdByProfile[profileId]) return
             scope = selectedConversationScope ?: run {
                 val principal = currentAccount ?: return
                 coordinator.newConversationScope(
@@ -454,7 +595,8 @@ class AndroidChatController(
                     selectedConversationScope = it
                 }
             }
-            val rawDraft = promptText ?: drafts[scope.conversationId].orEmpty()
+            if (!scope.isCurrent() || cachedConversations[scope]?.active == false) return
+            val rawDraft = promptText ?: drafts[scope].orEmpty()
             textToSend = rawDraft.trim()
             if (textToSend.isEmpty()) return
 
@@ -475,7 +617,7 @@ class AndroidChatController(
             }
             approvedOrigin = originCheck.origin
 
-            if (connectionExecutorProvider(profileId) == null) {
+            if (boundExecutor(profileId) == null) {
                 lastNotice = ChatNotice("vps_offline", tone = ChatNoticeTone.WARNING)
                 emitOnMain(buildStateLocked())
                 return
@@ -496,19 +638,16 @@ class AndroidChatController(
                 .map { ChatPromptMessage(it.role, it.text) }
         }
 
-        workerExecutor.execute {
-            if (destroyed || isLocked()) {
-                synchronized(stateLock) { sendingMessage = false }
-                emitOnMain(synchronized(stateLock) { buildStateLocked() })
-                return@execute
-            }
-
+        val operation = generation
+        val volatileTicket = coordinator.volatileGeneration
+        execute {
             val turnOutcome = coordinator.sendTurn(
                 scope = scope,
                 expectedRevision = expectedRevision,
                 userMessageId = userMsgId,
                 userText = textToSend,
                 assistantMessageId = assistantMsgId,
+                generation = volatileTicket,
                 route = route,
                 title = title,
             ) {
@@ -516,13 +655,17 @@ class AndroidChatController(
                 executeInferenceViaVps(profileId, route, approvedOrigin, messages)
             }
 
+            val reloaded = if (turnOutcome is ChatTurnOutcome.InferenceRejectedOrFailed ||
+                turnOutcome is ChatTurnOutcome.ReplyReceivedSaveFailed) load(scope) else null
             val snapshot = synchronized(stateLock) {
+                if (operation != generation) return@execute
+                if (reloaded != null) cachedConversations[scope] = reloaded
                 sendingMessage = false
                 when (turnOutcome) {
                     is ChatTurnOutcome.Saved -> {
                         pendingEmptyConversations.remove(scope)
                         cachedConversations[scope] = turnOutcome.conversation
-                        drafts.remove(scope.conversationId)
+                        drafts.remove(scope)
                         lastNotice = if (turnOutcome.inferenceResult.incomplete) {
                             ChatNotice("incomplete_saved", tone = ChatNoticeTone.WARNING)
                         } else {
@@ -531,9 +674,8 @@ class AndroidChatController(
                     }
                     is ChatTurnOutcome.ReplyReceivedSaveFailed -> {
                         // Reload conversation so user message (if committed) is up to date alongside unresolved assistant message.
-                        refreshConversationFromStoreLocked(scope)
-                        pendingEmptyConversations.remove(scope)
-                        drafts.remove(scope.conversationId)
+                        if (reloaded != null) pendingEmptyConversations.remove(scope)
+                        drafts.remove(scope)
                         lastNotice = ChatNotice(
                             messageKey = "save_failed",
                             detail = turnOutcome.unresolved.failureReason,
@@ -548,8 +690,7 @@ class AndroidChatController(
                         )
                     }
                     is ChatTurnOutcome.InferenceRejectedOrFailed -> {
-                        refreshConversationFromStoreLocked(scope)
-                        drafts.remove(scope.conversationId)
+                        drafts.remove(scope)
                         lastNotice = ChatNotice(
                             messageKey = "inference_rejected",
                             detail = turnOutcome.inferenceResult.errorMessage
@@ -577,22 +718,20 @@ class AndroidChatController(
         val unresolved: UnresolvedSaveRecord
         synchronized(stateLock) {
             unresolved = coordinator.allUnresolvedSaves()
-                .firstOrNull { it.scope.conversationId == conversationId && it.message.messageId == messageId }
+                .firstOrNull { it.scope == selectedConversationScope && it.scope.isCurrent() && it.scope.conversationId == conversationId && it.message.messageId == messageId }
                 ?: return
             if (retryingSaveMessageId != null) return
             retryingSaveMessageId = messageId
             emitOnMain(buildStateLocked())
         }
 
-        workerExecutor.execute {
-            if (destroyed || isLocked()) {
-                synchronized(stateLock) { retryingSaveMessageId = null }
-                emitOnMain(synchronized(stateLock) { buildStateLocked() })
-                return@execute
-            }
+        val operation = generation
+        execute {
 
             val retryResult = coordinator.retrySave(unresolved.scope, messageId)
+            val reloaded = if (retryResult is RetrySaveOutcome.Conflict || retryResult is RetrySaveOutcome.ConfirmedAlreadyCommitted) load(unresolved.scope) else null
             val snapshot = synchronized(stateLock) {
+                if (operation != generation) return@execute
                 retryingSaveMessageId = null
                 when (retryResult) {
                     is RetrySaveOutcome.SavedNow -> {
@@ -604,7 +743,7 @@ class AndroidChatController(
                         if (committedConv != null) {
                             cachedConversations[unresolved.scope] = committedConv
                         } else {
-                            refreshConversationFromStoreLocked(unresolved.scope)
+                            if (reloaded != null) cachedConversations[unresolved.scope] = reloaded
                         }
                         lastNotice = ChatNotice("save_already_committed", tone = ChatNoticeTone.SUCCESS)
                     }
@@ -616,7 +755,7 @@ class AndroidChatController(
                         )
                     }
                     is RetrySaveOutcome.Conflict -> {
-                        refreshConversationFromStoreLocked(unresolved.scope)
+                        if (reloaded != null) cachedConversations[unresolved.scope] = reloaded
                         lastNotice = ChatNotice(
                             messageKey = "save_retry_failed",
                             detail = retryResult.reason,
@@ -671,6 +810,13 @@ class AndroidChatController(
         val trimmedUrl = baseUrl.trim()
         val trimmedModel = model.trim()
         val trimmedRef = credentialRefName?.trim()?.takeIf { it.isNotEmpty() }
+        if (trimmedRef != null && !trimmedRef.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,127}"))) {
+            synchronized(stateLock) {
+                routeValidationError = OriginRejectionReason.MISSING_CREDENTIAL_REF
+                emitOnMain(buildStateLocked())
+            }
+            return false
+        }
 
         val originCheck = OriginValidator.validate(trimmedUrl, preset)
         if (originCheck is OriginCheckResult.Rejected) {
@@ -688,6 +834,7 @@ class AndroidChatController(
             val routes = routesByProfile.getOrPut(profileId) { mutableListOf() }
             val existingIdx = if (routeId != null) routes.indexOfFirst { it.id == routeId } else -1
 
+            if (routeId != null && existingIdx < 0) return false
             if (existingIdx >= 0) {
                 val existing = routes[existingIdx]
                 when (
@@ -713,7 +860,9 @@ class AndroidChatController(
                         val nextRoute = try {
                             upd.route.copy(
                                 credentialRefName = effectiveCred,
-                                requiresCredential = preset != ProviderPreset.OLLAMA || effectiveCred != null,
+                                requiresCredential = preset !in setOf(ProviderPreset.OLLAMA, ProviderPreset.CUSTOM_COMPATIBLE) || effectiveCred != null,
+                                verifiedAtMs = upd.route.verifiedAtMs.takeIf { existing.credentialRefName == effectiveCred },
+                                lastVerifiedModelId = upd.route.lastVerifiedModelId.takeIf { existing.credentialRefName == effectiveCred },
                             )
                         } catch (ex: IllegalArgumentException) {
                             routeValidationError = OriginRejectionReason.MISSING_CREDENTIAL_REF
@@ -740,7 +889,7 @@ class AndroidChatController(
                         baseUrl = trimmedUrl,
                         model = trimmedModel,
                         credentialRefName = trimmedRef,
-                        requiresCredential = preset != ProviderPreset.OLLAMA,
+                        requiresCredential = preset !in setOf(ProviderPreset.OLLAMA, ProviderPreset.CUSTOM_COMPATIBLE) || trimmedRef != null,
                     )
                 } catch (ex: IllegalArgumentException) {
                     routeValidationError = OriginRejectionReason.INVALID_MODEL_IDENTIFIER
@@ -769,7 +918,7 @@ class AndroidChatController(
         val snapshot = synchronized(stateLock) {
             val profileId = currentProfileId ?: return null
             val route = routesByProfile[profileId]?.firstOrNull { it.id == routeId } ?: return null
-            val hostLabel = currentHostLabel ?: profileId
+            val hostLabel = currentProfile?.let { "${it.label} · ${it.target.account}@${it.target.host}:${it.target.port}" } ?: profileId
             val owner = currentAccount ?: "vps-user"
             val res = testGate.prepareTestPreview(
                 route = route,
@@ -795,6 +944,7 @@ class AndroidChatController(
     fun cancelRouteTestPreview(previewId: String) {
         if (isLocked()) return
         val snapshot = synchronized(stateLock) {
+            if (activeTestPreview?.previewId != previewId) return
             testGate.cancelTestPreview(previewId)
             activeTestPreview = null
             lastNotice = ChatNotice("test_cancelled", tone = ChatNoticeTone.INFO)
@@ -812,6 +962,7 @@ class AndroidChatController(
         val route: ModelRouteProfile
         synchronized(stateLock) {
             profileId = currentProfileId ?: return
+            if (testingRoute || activeTestPreview?.previewId != previewId) return
             route = routesByProfile[profileId]?.firstOrNull { it.id == routeId } ?: return
             if (connectionExecutorProvider(profileId) == null) {
                 activeTestPreview = null
@@ -823,12 +974,8 @@ class AndroidChatController(
             emitOnMain(buildStateLocked())
         }
 
-        workerExecutor.execute {
-            if (destroyed || isLocked()) {
-                synchronized(stateLock) { testingRoute = false }
-                emitOnMain(synchronized(stateLock) { buildStateLocked() })
-                return@execute
-            }
+        val operation = generation
+        execute {
 
             val outcome = testGate.executeApprovedTest(
                 previewId = previewId,
@@ -839,7 +986,12 @@ class AndroidChatController(
             )
 
             val snapshot = synchronized(stateLock) {
+                if (operation != generation) return@execute
                 testingRoute = false
+                if (activeTestPreview?.previewId != previewId || routesByProfile[profileId]?.contains(route) != true) {
+                    emitOnMain(buildStateLocked())
+                    return@execute
+                }
                 activeTestPreview = null
                 when (outcome) {
                     is TestExecutionOutcome.Blocked -> {
@@ -896,7 +1048,7 @@ class AndroidChatController(
         val executor: RemoteCommandExecutor
         synchronized(stateLock) {
             profileId = currentProfileId ?: return
-            executor = connectionExecutorProvider(profileId) ?: run {
+            executor = boundExecutor(profileId) ?: run {
                 lastNotice = ChatNotice("vps_offline", tone = ChatNoticeTone.WARNING)
                 emitOnMain(buildStateLocked())
                 return
@@ -907,14 +1059,11 @@ class AndroidChatController(
             emitOnMain(buildStateLocked())
         }
 
-        workerExecutor.execute {
-            if (destroyed || isLocked()) {
-                synchronized(stateLock) { ollamaInspecting = false }
-                emitOnMain(synchronized(stateLock) { buildStateLocked() })
-                return@execute
-            }
+        val operation = generation
+        execute {
             val inspRes = vpsModelPlanner.inspectHost(executor)
             val snapshot = synchronized(stateLock) {
+                if (operation != generation) return@execute
                 ollamaInspecting = false
                 if (inspRes.isSuccess) {
                     val insp = inspRes.getOrThrow()
@@ -943,8 +1092,13 @@ class AndroidChatController(
         val targetModel: String
         synchronized(stateLock) {
             profileId = currentProfileId ?: return
-            if (step.disposition == StepDisposition.REUSE_EXISTING) return
-            executor = connectionExecutorProvider(profileId) ?: run {
+            val ready = ollamaPlan as? VpsModelPlanOutcome.Ready ?: return
+            // Runtime and service administration stay manual. Only the current first pending
+            // model step can execute, after a fresh inspection sees the prerequisites.
+            if (step.kind !in setOf(VpsStepKind.MODEL_DOWNLOAD, VpsStepKind.SINGLE_REPLY_CHECK)) return
+            if (ollamaRunningStepId != null || ollamaInspecting || step.disruptiveToExistingSessions ||
+                ready.steps.firstOrNull { it.disposition == StepDisposition.APPROVAL_REQUIRED } !== step) return
+            executor = boundExecutor(profileId) ?: run {
                 lastNotice = ChatNotice("vps_offline", tone = ChatNoticeTone.WARNING)
                 emitOnMain(buildStateLocked())
                 return
@@ -955,53 +1109,11 @@ class AndroidChatController(
         }
 
         val token = vpsModelPlanner.approveStep(step, profileId, targetModel)
-        workerExecutor.execute {
-            if (destroyed || isLocked()) {
-                synchronized(stateLock) { ollamaRunningStepId = null }
-                emitOnMain(synchronized(stateLock) { buildStateLocked() })
-                return@execute
-            }
+        val operation = generation
+        execute {
 
             when (step.kind) {
-                VpsStepKind.RUNTIME_CHECK_OR_INSTALL,
-                VpsStepKind.SERVICE_IMPACT_AND_PRIVACY,
-                -> {
-                    val cmd = step.commandPreview
-                    var execException: String? = null
-                    val execRes = if (cmd != null) {
-                        try {
-                            executor.run(cmd, null, 120_000L, 65_536)
-                        } catch (ex: Exception) {
-                            execException = ex.message ?: "ssh_exec_failed"
-                            null
-                        }
-                    } else {
-                        null
-                    }
-                    val ok = if (cmd == null) {
-                        true
-                    } else {
-                        execRes != null && execRes.exitCode == 0
-                    }
-                    val failDetail = execException
-                        ?: execRes?.let { "exit_${it.exitCode}" }
-                        ?: "no_command_result"
-                    val updatedInsp = vpsModelPlanner.inspectHost(executor).getOrNull()
-                    val snapshot = synchronized(stateLock) {
-                        ollamaRunningStepId = null
-                        if (updatedInsp != null) {
-                            ollamaInspection = updatedInsp
-                            ollamaPlan = vpsModelPlanner.evaluatePlan(profileId, targetModel, updatedInsp)
-                        }
-                        lastNotice = if (ok) {
-                            ChatNotice("ollama_step_ok", step.title, ChatNoticeTone.SUCCESS)
-                        } else {
-                            ChatNotice("ollama_step_failed", failDetail, ChatNoticeTone.DANGER)
-                        }
-                        buildStateLocked()
-                    }
-                    emitOnMain(snapshot)
-                }
+                VpsStepKind.RUNTIME_CHECK_OR_INSTALL, VpsStepKind.SERVICE_IMPACT_AND_PRIVACY -> return@execute
                 VpsStepKind.MODEL_DOWNLOAD -> {
                     val dlRes = vpsModelPlanner.executeApprovedModelDownload(token, executor)
                     val recovery = if (dlRes.isFailure) {
@@ -1011,6 +1123,7 @@ class AndroidChatController(
                     }
                     val updatedInsp = vpsModelPlanner.inspectHost(executor).getOrNull()
                     val snapshot = synchronized(stateLock) {
+                        if (operation != generation) return@execute
                         ollamaRunningStepId = null
                         ollamaInterruptionRecovery = recovery
                         if (updatedInsp != null) {
@@ -1031,18 +1144,14 @@ class AndroidChatController(
                     emitOnMain(snapshot)
                 }
                 VpsStepKind.SINGLE_REPLY_CHECK -> {
-                    val ollamaRoute = synchronized(stateLock) {
-                        routesByProfile[profileId]?.firstOrNull { it.preset == ProviderPreset.OLLAMA }
-                            ?.copy(model = targetModel)
-                            ?: ModelRouteProfile(
-                                id = "route-ollama-$profileId",
-                                preset = ProviderPreset.OLLAMA,
-                                baseUrl = "http://127.0.0.1:11434",
-                                model = targetModel,
-                                credentialRefName = null,
-                                requiresCredential = false,
-                            )
-                    }
+                    val ollamaRoute = ModelRouteProfile(
+                        id = "local-ollama-$profileId",
+                        preset = ProviderPreset.OLLAMA,
+                        baseUrl = "http://127.0.0.1:11434",
+                        model = targetModel,
+                        credentialRefName = null,
+                        requiresCredential = false,
+                    )
                     val hostInsp = vpsModelPlanner.inspectHost(executor).getOrNull()
                     val localActive = hostInsp?.runtime?.daemonRunning == true
                     val outcome = vpsModelPlanner.verifyApprovedLocalReply(
@@ -1054,6 +1163,7 @@ class AndroidChatController(
                         localExecutionActiveOnVps = localActive,
                     )
                     val snapshot = synchronized(stateLock) {
+                        if (operation != generation) return@execute
                         ollamaRunningStepId = null
                         if (hostInsp != null) {
                             ollamaInspection = hostInsp
@@ -1067,7 +1177,7 @@ class AndroidChatController(
                                 lastTestResult = outcome.result
                                 if (outcome.result.verified) {
                                     val routes = routesByProfile.getOrPut(profileId) { mutableListOf() }
-                                    val idx = routes.indexOfFirst { it.preset == ProviderPreset.OLLAMA }
+                                    val idx = routes.indexOfFirst { it.id == ollamaRoute.id }
                                     if (idx >= 0) {
                                         routes[idx] = outcome.updatedRoute
                                     } else {
@@ -1097,20 +1207,22 @@ class AndroidChatController(
      */
     fun onLockOrBackground() {
         val snapshot = synchronized(stateLock) {
+            invalidateTasks()
             coordinator.wipeVolatileState()
+            clearRemoteView()
             val volatileScopes = cachedConversations.keys
                 .filter { it.storeKind == ChatStoreKind.VOLATILE }
                 .toList()
             for (vs in volatileScopes) {
                 cachedConversations.remove(vs)
-                drafts.remove(vs.conversationId)
+                drafts.remove(vs)
             }
             val pendingVol = pendingEmptyConversations.keys
                 .filter { it.storeKind == ChatStoreKind.VOLATILE }
                 .toList()
             for (pv in pendingVol) {
                 pendingEmptyConversations.remove(pv)
-                drafts.remove(pv.conversationId)
+                drafts.remove(pv)
             }
             if (selectedConversationScope?.storeKind == ChatStoreKind.VOLATILE) {
                 selectedConversationScope = cachedConversations.keys
@@ -1155,7 +1267,7 @@ class AndroidChatController(
         profileId: String,
         request: com.mythen.core.chat.BuiltProviderRequest,
     ): RawProviderResponse {
-        val executor = connectionExecutorProvider(profileId)
+        val executor = workerConnection.get()?.takeIf { it.first == profileId }?.second
             ?: return RawProviderResponse(
                 httpStatus = 0,
                 body = "",
@@ -1168,8 +1280,11 @@ class AndroidChatController(
             return RawProviderResponse(
                 httpStatus = 0,
                 body = "",
-                transportError = ex.message ?: "ssh_exec_failed",
+                transportError = "ssh_exec_failed",
             )
+        }
+        if (execOut.exitCode != 0 || execOut.truncated) {
+            return RawProviderResponse(httpStatus = 0, body = "", transportError = "incomplete_vps_response")
         }
         val stdoutStr = execOut.stdoutText().trim()
         if (stdoutStr.isEmpty()) {
@@ -1192,7 +1307,6 @@ class AndroidChatController(
         val ok = obj.optBoolean("ok", false)
         if (!ok) {
             val err = obj.optString("error", "transport_error").ifBlank { "transport_error" }
-            val detail = obj.optString("detail", err).ifBlank { err }
             return if (err == "redirect_rejected") {
                 RawProviderResponse(
                     httpStatus = if (obj.has("status") && !obj.isNull("status")) obj.optInt("status", 302) else 302,
@@ -1203,11 +1317,11 @@ class AndroidChatController(
                 RawProviderResponse(
                     httpStatus = 0,
                     body = "",
-                    transportError = "$err:$detail",
+                    transportError = if (err == "missing_credential_ref") err else "provider_transport_error",
                 )
             }
         }
-        val status = obj.optInt("status", 200)
+        val status = obj.optInt("status", 502).takeIf { it in 100..599 } ?: 502
         val body = obj.optString("body", "")
         val finalUrl = if (obj.has("final_url") && !obj.isNull("final_url")) obj.optString("final_url") else null
         val truncated = obj.optBoolean("truncated", false)
@@ -1219,35 +1333,31 @@ class AndroidChatController(
         )
     }
 
-    private fun refreshConversationFromStoreLocked(scope: ChatScope) {
-        val store = coordinator.storeFor(scope.storeKind) ?: return
-        val res = store.loadConversation(scope)
-        if (res is StoreResult.Ok) {
-            val loaded = res.value
-            if (loaded != null) {
-                cachedConversations[scope] = loaded
-            }
-        }
-    }
+    private fun load(scope: ChatScope): ChatConversation? =
+        (coordinator.storeFor(scope.storeKind)?.loadConversation(scope) as? StoreResult.Ok)?.value
 
     private fun vpsStoreFor(profileId: String): VpsSqliteChatStore? {
         if (connectionExecutorProvider(profileId) == null) return null
-        return synchronized(vpsStoresByProfile) {
+        return synchronized(stateLock) {
+            val verifiedProfile = profileBindings[profileId]?.takeIf {
+                profileId == currentProfileId && hostVerifiedByProfile[profileId] == true && it.pin != null
+            } ?: return null
             vpsStoresByProfile.getOrPut(profileId) {
                 val dynamicExecutor = com.mythen.core.chat.RemoteCommandExecutor { command, stdin, timeoutMs, maxOutputBytes ->
-                    val live = connectionExecutorProvider(profileId)
+                    val live = workerConnection.get()?.takeIf { it.first == profileId }?.second
                         ?: throw IllegalStateException("vps_offline")
                     live.run(command, stdin, timeoutMs, maxOutputBytes)
                 }
                 VpsSqliteChatStore(
                     executor = dynamicExecutor,
+                    verifiedProfile = verifiedProfile,
                     accessValidator = { principal, pid, workspace ->
                         val verified = hostVerifiedByProfile[pid] ?: false
                         val expectedPrincipal = principalByProfile[pid]
                         val expectedWorkspace = workspaceByProfile[pid]
                         VpsAccessState(
                             hostVerified = verified,
-                            accountAuthorized = true,
+                            accountAuthorized = pid == profileId && principal == expectedPrincipal && workspace == expectedWorkspace,
                             revoked = false,
                             verifiedPrincipal = expectedPrincipal ?: principal,
                             verifiedWorkspace = expectedWorkspace ?: workspace,
@@ -1318,7 +1428,7 @@ class AndroidChatController(
         val unresolvedList = coordinator.allUnresolvedSaves()
         val summaries = mutableListOf<ChatConversationSummary>()
         for ((scope, conv) in cachedConversations) {
-            if (profileId != null && scope.profileId != profileId) continue
+            if (!scope.isCurrent() && !scope.isRestored()) continue
             val hasUnresolved = unresolvedList.any { it.scope == scope }
             summaries.add(
                 ChatConversationSummary(
@@ -1335,7 +1445,7 @@ class AndroidChatController(
             )
         }
         for ((scope, pendingTitle) in pendingEmptyConversations) {
-            if (profileId != null && scope.profileId != profileId) continue
+            if (!scope.isCurrent() && !scope.isRestored()) continue
             if (cachedConversations.containsKey(scope)) continue
             val hasUnresolved = unresolvedList.any { it.scope == scope }
             summaries.add(
@@ -1389,6 +1499,10 @@ class AndroidChatController(
             account = currentAccount,
             workspace = currentWorkspace,
             vpsConnected = connected,
+            historyRequest = generation.takeIf {
+                connected && currentProfile?.pin != null && historyReadGeneration != it && !isLocked()
+            },
+            historyDestination = currentProfile?.target?.let { "${it.account}@${it.host}:${it.port}" },
             vpsWriterMode = writerMode,
             defaultStoreKind = coordinator.preference.defaultStoreKind,
             conversations = summaries,
@@ -1396,7 +1510,7 @@ class AndroidChatController(
             selectedConversationTitle = activeTitle,
             selectedConversationRevision = activeConv?.revision ?: 0L,
             selectedMessages = activeMessages,
-            draftByConversation = drafts.toMap(),
+            draftByConversation = drafts.filterKeys { it.isCurrent() }.mapKeys { it.key.conversationId },
             loadingConversations = loadingConversations,
             sendingMessage = sendingMessage,
             retryingSaveMessageId = retryingSaveMessageId,
@@ -1415,7 +1529,7 @@ class AndroidChatController(
             ollamaInterruptionRecovery = ollamaInterruptionRecovery,
             lastNotice = lastNotice,
             totalInferenceCalls = coordinator.inferenceInvocationCount,
-        )
+        ).also { latestState = it }
     }
 
     private fun describeStoreResult(result: StoreResult<*>): String = when (result) {
@@ -1437,12 +1551,12 @@ class AndroidChatController(
     }
 
     private fun emitOnMain(snapshot: ChatUiState) {
-        latestState = snapshot
+        if (destroyed || latestState !== snapshot) return
         if (Looper.myLooper() == Looper.getMainLooper()) {
             onStateChanged(snapshot)
         } else {
             mainHandler.post {
-                if (!destroyed) {
+                if (!destroyed && latestState === snapshot) {
                     onStateChanged(snapshot)
                 }
             }

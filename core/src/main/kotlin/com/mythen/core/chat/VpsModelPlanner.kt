@@ -547,7 +547,7 @@ class VpsModelPlanner(
                         disposition = StepDisposition.APPROVAL_REQUIRED,
                         title = "Install Ollama runtime from official Linux guide",
                         effectSummary = "Installs Ollama binary and service unit (~1.5 GiB disk).",
-                        commandPreview = "curl -fsSL https://ollama.com/install.sh | sh",
+                        commandPreview = null,
                         requiresPrivileges = true,
                         disruptiveToExistingSessions = false,
                     ),
@@ -573,11 +573,7 @@ class VpsModelPlanner(
                     } else {
                         "Starts local Ollama service bound to 127.0.0.1 only (never exposes a public port)."
                     },
-                    commandPreview = if (serviceNeedsAction && !busyWithOtherModels) {
-                        "OLLAMA_HOST=127.0.0.1:11434 ollama serve"
-                    } else {
-                        null
-                    },
+                    commandPreview = null,
                     requiresPrivileges = false,
                     disruptiveToExistingSessions = busyWithOtherModels && serviceNeedsAction,
                 ),

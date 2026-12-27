@@ -3,7 +3,7 @@ package com.mythen.android.alerts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -16,7 +16,6 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,7 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import com.mythen.android.ui.CodeBlock
 import com.mythen.android.ui.DangerTextButton
 import com.mythen.android.ui.MythenScaffold
@@ -35,8 +36,7 @@ import com.mythen.android.ui.MythenThemeDefaults
 import com.mythen.android.ui.PrimaryButton
 import com.mythen.android.ui.QuietTextButton
 import com.mythen.android.ui.SecondaryTonalButton
-import com.mythen.android.ui.SegmentedChipRow
-import com.mythen.android.ui.SegmentedOption
+import com.mythen.core.alerts.TransportResult
 import com.mythen.android.ui.StatusBanner
 import com.mythen.android.ui.StatusPill
 import com.mythen.android.ui.StatusTone
@@ -124,6 +124,7 @@ fun ActivityScreen(
                     } else {
                         StatusTone.ACCENT
                     },
+                    politeLiveRegion = true,
                 )
                 SummaryRow(
                     label = labels.lastObserved,
@@ -154,7 +155,7 @@ fun ActivityScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = event.summaryKey,
+                            text = labels.summaryText(event.summaryKey),
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f),
                         )
@@ -208,7 +209,9 @@ fun NotificationsTelegramScreen(
     onRequestAndroidPermission: () -> Unit,
     onToggleDeviceAlerts: (Boolean) -> Unit,
     onStartChallenge: (String, TelegramChatType) -> Unit,
-    onVerifyChallenge: (String, String, TelegramChatType) -> Unit,
+    serverLabel: String,
+    onCheckSender: () -> Unit,
+    onVerifyChallenge: (String) -> Unit,
     onSendApprovedTest: (Boolean) -> Unit,
     onConfirmReceipt: (Boolean) -> Unit,
     onToggleEventType: (AlertEventType) -> Unit,
@@ -225,13 +228,8 @@ fun NotificationsTelegramScreen(
     val route = state.telegramRoute
     val routeState = route?.state ?: TelegramRouteState.DISABLED
 
-    val seededRecipientId = (state.activeChallenge?.recipientId ?: route?.recipientId)?.toString().orEmpty()
-    var recipientIdInput by remember(route?.recipientId, state.activeChallenge?.recipientId) {
-        mutableStateOf(seededRecipientId)
-    }
-    var selectedChatType by remember { mutableStateOf(TelegramChatType.PRIVATE) }
-    var challengeInput by remember { mutableStateOf("") }
-    var scriptConsentChecked by remember { mutableStateOf(false) }
+    val config = state.config
+    var scriptConsentChecked by remember(state.profileId) { mutableStateOf(false) }
 
     MythenScaffold(
         title = labels.notificationsTitle,
@@ -333,81 +331,66 @@ fun NotificationsTelegramScreen(
                 )
             }
 
-            val unavailableReason = route?.unavailableReason
-            if (routeState == TelegramRouteState.UNAVAILABLE && unavailableReason != null) {
-                StatusBanner(
-                    text = unavailableReason,
-                    icon = Icons.Rounded.WarningAmber,
-                    tone = StatusTone.WARNING,
-                )
+            if (serverLabel.isEmpty()) {
+                Text(labels.noServer)
+                return@SurfaceCard
+            }
+            SummaryRow(label = labels.server, value = serverLabel)
+            if (config != null) SummaryRow(label = labels.recipientIdLabel, value = config.recipient.toString())
+            val liveMod = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            when (state.lastStatusKey) {
+                "check_again" -> Text(labels.checkAgain, modifier = liveMod)
+                "proof_missing" -> Text(labels.proofMissing, modifier = liveMod)
+                "still_pending" -> Text(labels.pending, modifier = liveMod)
+                "telegram_disabled" -> Text(labels.routeStateLabel(TelegramRouteState.DISABLED), modifier = liveMod)
+            }
+            when (state.delivery) {
+                TransportResult.ACCEPTED -> if (routeState == TelegramRouteState.ENABLED) Text(labels.accepted, modifier = liveMod)
+                TransportResult.TIMEOUT_UNCERTAIN -> Text(labels.uncertain, modifier = liveMod)
+                TransportResult.RATE_LIMITED -> Text(labels.limited, modifier = liveMod)
+                TransportResult.FAILED -> Text(labels.failed, modifier = liveMod)
+                null -> Unit
+            }
+            HorizontalDivider(color = semantic.borderSubtle)
+            if (state.busy) {
+                Text(labels.checking)
+                return@SurfaceCard
             }
 
-            HorizontalDivider(color = semantic.borderSubtle)
-
             when (routeState) {
-                TelegramRouteState.DISABLED,
-                TelegramRouteState.UNAVAILABLE,
-                -> {
-                    Text(
-                        text = labels.chatTypeLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = semantic.subtleText,
-                    )
-                    SegmentedChipRow(
-                        options = listOf(
-                            SegmentedOption(TelegramChatType.PRIVATE, labels.chatTypeLabel(TelegramChatType.PRIVATE)),
-                            SegmentedOption(TelegramChatType.GROUP, labels.chatTypeLabel(TelegramChatType.GROUP)),
-                            SegmentedOption(TelegramChatType.CHANNEL, labels.chatTypeLabel(TelegramChatType.CHANNEL)),
-                        ),
-                        selected = selectedChatType,
-                        onSelect = { selectedChatType = it },
-                    )
-                    OutlinedTextField(
-                        value = recipientIdInput,
-                        onValueChange = { recipientIdInput = it },
-                        label = { Text(labels.recipientIdLabel) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    PrimaryButton(
-                        text = labels.startVerification,
-                        enabled = recipientIdInput.isNotBlank() && route?.setupEligible != false,
-                        onClick = { onStartChallenge(recipientIdInput, selectedChatType) },
-                    )
+                TelegramRouteState.UNAVAILABLE, TelegramRouteState.DISABLED -> {
+                    when {
+                        config == null -> {
+                            Text(labels.needsVerifiedHook)
+                            SecondaryTonalButton(text = labels.check, onClick = onCheckSender)
+                        }
+                        config.enabled -> {
+                            Text(labels.remoteActive)
+                            Text(labels.disableScope)
+                            SecondaryTonalButton(text = labels.disableAlertsOnline, onClick = onDisableOnline)
+                        }
+                        else -> {
+                            PrimaryButton(
+                                text = labels.startVerification,
+                                onClick = { onStartChallenge(config.recipient.toString(), TelegramChatType.PRIVATE) },
+                            )
+                            QuietTextButton(text = labels.check, onClick = onCheckSender)
+                        }
+                    }
                 }
-
                 TelegramRouteState.CHALLENGE_PENDING -> {
                     val challenge = state.activeChallenge
                     if (challenge != null) {
-                        CodeBlock(
-                            label = labels.challengeCodeLabel,
-                            text = challenge.code,
-                            scrollableHorizontally = true,
+                        Text(labels.enterChallengeInput)
+                        Text(labels.challengeCodeLabel, style = MaterialTheme.typography.labelMedium)
+                        SelectionContainer { Text(challenge.code) }
+                        PrimaryButton(
+                            text = labels.verifyChallenge,
+                            onClick = { onVerifyChallenge(challenge.challengeId) },
                         )
                     }
-                    OutlinedTextField(
-                        value = challengeInput,
-                        onValueChange = { challengeInput = it },
-                        label = { Text(labels.enterChallengeInput) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    PrimaryButton(
-                        text = labels.verifyChallenge,
-                        enabled = challengeInput.isNotBlank(),
-                        onClick = {
-                            val code = challengeInput
-                            challengeInput = ""
-                            onVerifyChallenge(code, recipientIdInput.ifBlank { seededRecipientId }, selectedChatType)
-                        },
-                    )
-                    QuietTextButton(
-                        text = labels.cancel,
-                        onClick = onCancelPairing,
-                    )
+                    QuietTextButton(text = labels.cancel, onClick = onCancelPairing)
                 }
-
                 TelegramRouteState.SETUP_INCOMPLETE -> {
                     CodeBlock(
                         label = labels.testPreviewLabel,
@@ -442,6 +425,7 @@ fun NotificationsTelegramScreen(
                 }
 
                 TelegramRouteState.RECEIPT_CONFIRMED -> {
+                    Text(labels.enableScope)
                     Text(
                         text = labels.eventTypesLabel,
                         style = MaterialTheme.typography.labelLarge,
@@ -476,6 +460,7 @@ fun NotificationsTelegramScreen(
                 }
 
                 TelegramRouteState.ENABLED -> {
+                    Text(labels.disableScope)
                     SummaryRow(
                         label = labels.eventTypesLabel,
                         value = route?.enabledEvents.orEmpty().joinToString(", ") { labels.eventTypeLabel(it) },
@@ -497,6 +482,10 @@ fun NotificationsTelegramScreen(
                         tone = StatusTone.WARNING,
                         politeLiveRegion = true,
                     )
+                    if (config?.enabled == true) {
+                        Text(labels.disableScope)
+                        SecondaryTonalButton(text = labels.disableAlertsOnline, onClick = onDisableOnline)
+                    }
                     PrimaryButton(
                         text = labels.acknowledgeDeactivation,
                         onClick = onAcknowledgeDeactivation,
@@ -539,7 +528,7 @@ fun NotificationsTelegramScreen(
             val preview = state.lastExportedScriptPreview
             if (preview != null) {
                 CodeBlock(
-                    label = "sender.py (0600 config)",
+                    label = labels.senderConfigLabel,
                     text = preview,
                     scrollableHorizontally = true,
                 )

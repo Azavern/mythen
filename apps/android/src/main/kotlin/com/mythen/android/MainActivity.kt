@@ -6,7 +6,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
+import android.net.Uri
+import com.mythen.android.recovery.ArchivePasswordDialog
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -87,8 +88,6 @@ import com.mythen.core.VersionedAppStore
 import com.mythen.core.alerts.ActivityEvent
 import com.mythen.core.alerts.AlertLocale
 import com.mythen.core.alerts.AlertStatus
-import com.mythen.core.alerts.TelegramSenderTransport
-import com.mythen.core.alerts.TransportResult
 import com.mythen.core.chat.ChatConversation
 import com.mythen.core.chat.ChatMessage
 import com.mythen.core.chat.ChatRole
@@ -130,7 +129,6 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import org.json.JSONObject
 
 /**
  * Dedicated Android Keystore-backed AES-256-GCM storage for device-only Chat history (SEC-005, SEC-016).
@@ -318,6 +316,7 @@ class MainActivity : ComponentActivity() {
     private var showHostPickerForTab by mutableStateOf<MainNavTab?>(null)
     private var showSsh by mutableStateOf(false)
     private var showTerminal by mutableStateOf(false)
+    private var codexTarget by mutableStateOf<SshProfile?>(null)
     private var showAgentSupervision by mutableStateOf(false)
     private var showChatProviders by mutableStateOf(false)
     private var showBackupRestore by mutableStateOf(false)
@@ -328,10 +327,10 @@ class MainActivity : ComponentActivity() {
 
     private var pendingKeyPickerProfileId: String? = null
     private var pendingKeyPickerRemember: Boolean = true
-    private var pendingExportPassphrase: CharArray? = null
-    private var pendingImportPassphrase: CharArray? = null
+    private data class ArchiveRequest(val uri: Uri, val export: Boolean)
+    private var archiveRequest by mutableStateOf<ArchiveRequest?>(null)
     private var pendingTelegramScriptText: String? = null
-    private var didEnterBackground = false
+    @Volatile private var didEnterBackground = false
 
     private class PersistableOpenDocument : ActivityResultContracts.OpenDocument() {
         override fun createIntent(context: Context, input: Array<String>): Intent {
@@ -365,27 +364,15 @@ class MainActivity : ComponentActivity() {
     private val exportBackupLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
-        val pass = pendingExportPassphrase
-        pendingExportPassphrase = null
-        if (uri != null && pass != null) {
-            syncRecoveryContext()
-            recoveryController.exportBackupToUri(contentResolver, uri, pass)
-        } else {
-            pass?.fill('\u0000')
-        }
+        archiveRequest = uri?.takeIf { it.scheme == "content" && showBackupRestore }
+            ?.let { ArchiveRequest(it, export = true) }
     }
 
     private val importBackupLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        val pass = pendingImportPassphrase
-        pendingImportPassphrase = null
-        if (uri != null && pass != null) {
-            syncRecoveryContext()
-            recoveryController.previewRestoreFromUri(contentResolver, uri, pass)
-        } else {
-            pass?.fill('\u0000')
-        }
+        archiveRequest = uri?.takeIf { it.scheme == "content" && showBackupRestore }
+            ?.let { ArchiveRequest(it, export = false) }
     }
 
     private val exportTelegramScriptLauncher = registerForActivityResult(
@@ -393,10 +380,10 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         val script = pendingTelegramScriptText
         pendingTelegramScriptText = null
-        if (uri != null && script != null) {
+        if (uri?.scheme == "content" && script != null && !controller.state.locked) {
             ioExecutor.execute {
                 runCatching {
-                    contentResolver.openOutputStream(uri, "w")?.use { out ->
+                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         out.write(script.toByteArray(Charsets.UTF_8))
                         out.flush()
                     }
@@ -416,14 +403,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Mask screenshots and recents preview whenever !isDebuggable (release builds ALWAYS protected per SEC-005).
-        val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        if (!isDebuggable) {
-            window.setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE,
-            )
-        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
 
         storage = KeystoreProtectedStorage(applicationContext)
@@ -504,6 +484,7 @@ class MainActivity : ComponentActivity() {
             isLocked = appIsLocked,
             connectionExecutorProvider = { profileId -> liveRemoteExecutorFor(profileId) },
             storage = chatStorage,
+            sharedDeviceStore = deviceChatStore,
             onStateChanged = { nextChatState ->
                 chatState = nextChatState
                 onChatStateObserved(nextChatState)
@@ -512,6 +493,7 @@ class MainActivity : ComponentActivity() {
         chatState = chatController.state
 
         recoveryController = AndroidRecoveryController(
+            policyPreferences = getSharedPreferences("mythen.retention.v1", MODE_PRIVATE),
             isLocked = appIsLocked,
             onStateChanged = { nextRecoveryState ->
                 recoveryState = nextRecoveryState
@@ -525,7 +507,7 @@ class MainActivity : ComponentActivity() {
             onStateChanged = { nextAlertState ->
                 alertState = nextAlertState
             },
-            senderTransportProvider = { profileId -> liveTelegramSenderTransportFor(profileId) },
+            connectionProvider = { id -> if (canUseLiveConnection()) sshController.activeConnection(id) else null },
         )
         alertController.refreshPermissionState(applicationContext)
         alertState = alertController.state
@@ -533,7 +515,7 @@ class MainActivity : ComponentActivity() {
         sshController.onProfileDisconnected = { profileId ->
             terminalController.onProfileDisconnected(profileId)
             if (::agentController.isInitialized) {
-                agentController.refreshConnectionStatus()
+                agentController.onProfileDisconnected(profileId)
             }
             if (::chatController.isInitialized && chatState.profileId == profileId) {
                 chatController.refreshConversations()
@@ -637,7 +619,7 @@ class MainActivity : ComponentActivity() {
             val isOnboardingView = effectiveLaunchRoute == LaunchRoute.ONBOARDING
             val isPracticeView = effectiveLaunchRoute == LaunchRoute.PRACTICE
             val isTerminalView = showTerminal && !isPracticeView && activeTerminalSession != null
-            val showBottomNavigationBar = !isLockedView && !isOnboardingView && !isPracticeView && !isTerminalView
+            val showBottomNavigationBar = !isLockedView && !isOnboardingView && !isPracticeView && !isTerminalView && codexTarget == null
 
             val attentionActivityCount = remember(alertState.events) {
                 alertState.events.count {
@@ -726,6 +708,25 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onExitPractice = { controller.exitPractice() },
                             )
+                        }
+
+                        codexTarget != null -> {
+                            val target = requireNotNull(codexTarget)
+                            androidx.compose.runtime.key(target.id) {
+                                val conn = sshController.activeConnection(target.id)
+                                com.mythen.android.ui.CodexSessionScreen(
+                                    profile = target,
+                                    owner = this@MainActivity,
+                                    id = useIndonesian,
+                                    connection = conn,
+                                    isCurrent = {
+                                        canUseLiveConnection() && codexTarget === target &&
+                                            activeHostProfileId == target.id && conn != null &&
+                                            sshController.activeConnection(target.id) === conn
+                                    },
+                                    onBack = { codexTarget = null },
+                                )
+                            }
                         }
 
                         activeTerminalSession != null && isTerminalView -> {
@@ -982,6 +983,12 @@ class MainActivity : ComponentActivity() {
                                                             agentController.confirmManualReply(tool, observed)
                                                         },
                                                         onOpenAgentPreview = null,
+                                                        onOpenCodex = {
+                                                            if (activeHostProfileId == activeHostProfile.id &&
+                                                                sshController.activeConnection(activeHostProfile.id) != null &&
+                                                                sshState.profiles.any { it.profile == activeHostProfile }
+                                                            ) codexTarget = activeHostProfile
+                                                        },
                                                         isLiveMode = true,
                                                         hostConnected = agentState.hostConnected,
                                                         binaryDiscoveries = agentState.binaryDiscoveries,
@@ -1013,7 +1020,7 @@ class MainActivity : ComponentActivity() {
 
                                         MainNavTab.CHAT -> {
                                             when {
-                                                activeHostProfile == null -> {
+                                                activeHostProfile == null && chatState.conversations.none { it.scope.profileId == LOCAL_FALLBACK_PROFILE_ID } -> {
                                                     HostRequiredEmptyScreen(
                                                         title = strings.tabChat,
                                                         strings = strings,
@@ -1022,7 +1029,7 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
 
-                                                showHostPickerForTab == MainNavTab.CHAT && workspaceServers.size > 1 -> {
+                                                activeHostProfile != null && showHostPickerForTab == MainNavTab.CHAT && workspaceServers.size > 1 -> {
                                                     HostContextPickerScreen(
                                                         title = strings.tabChat,
                                                         strings = strings,
@@ -1070,8 +1077,9 @@ class MainActivity : ComponentActivity() {
                                                 }
 
                                                 else -> {
+                                                    val displayedChat = chatState
                                                     ChatScreen(
-                                                        state = chatState,
+                                                        state = displayedChat,
                                                         isIndonesian = useIndonesian,
                                                         onBack = {
                                                             if (workspaceServers.size > 1) {
@@ -1092,7 +1100,14 @@ class MainActivity : ComponentActivity() {
                                                         onDraftChange = { convId, text ->
                                                             chatController.updateDraft(convId, text)
                                                         },
-                                                        onSendMessage = { chatController.sendMessage() },
+                                                        onLoadVpsHistory = { chatController.loadVpsHistory(displayedChat.historyRequest) },
+                                                        onCloseConversation = { scope -> chatController.closeConversation(scope) },
+                                                        onSendMessage = {
+                                                            chatController.sendMessage(
+                                                                expectedScope = displayedChat.selectedConversationScope,
+                                                                expectedRouteId = displayedChat.selectedRouteId,
+                                                            )
+                                                        },
                                                         onRetrySave = { convId, msgId ->
                                                             chatController.retrySave(convId, msgId)
                                                         },
@@ -1104,63 +1119,7 @@ class MainActivity : ComponentActivity() {
                                         MainNavTab.ACTIVITY -> {
                                             when {
                                                 showNotificationsScreen -> {
-                                                    NotificationsTelegramScreen(
-                                                        state = alertState,
-                                                        isIndonesian = useIndonesian,
-                                                        onBack = { showNotificationsScreen = false },
-                                                        onRequestAndroidPermission = { requestNotificationsPermission() },
-                                                        onToggleDeviceAlerts = { enabled ->
-                                                            alertController.setDeviceAlertsEnabled(enabled)
-                                                        },
-                                                        onStartChallenge = { recipientIdText, chatType ->
-                                                            alertController.startPairingChallenge(recipientIdText, chatType)
-                                                        },
-                                                        onVerifyChallenge = { code, observedRecipientText, chatType ->
-                                                            alertController.verifyChallengeResponse(code, observedRecipientText, chatType)
-                                                        },
-                                                        onSendApprovedTest = { consent ->
-                                                            val locale = currentAlertLocale()
-                                                            ioExecutor.execute {
-                                                                alertController.sendApprovedTest(consent, locale)
-                                                            }
-                                                        },
-                                                        onConfirmReceipt = { confirmed ->
-                                                            alertController.confirmReceiptInApp(confirmed)
-                                                        },
-                                                        onToggleEventType = { eventType ->
-                                                            alertController.toggleEventType(eventType)
-                                                        },
-                                                        onEnableRoutineAlerts = {
-                                                            alertController.enableRoutineAlerts()
-                                                        },
-                                                        onCancelPairing = {
-                                                            alertController.cancelPairing()
-                                                        },
-                                                        onDisableOnline = {
-                                                            val online = sshController.activeConnection(alertState.profileId) != null
-                                                            alertController.disableTelegram(
-                                                                vpsOnline = online,
-                                                                vpsAcknowledged = online,
-                                                            )
-                                                        },
-                                                        onDisableOffline = {
-                                                            alertController.disableTelegram(
-                                                                vpsOnline = false,
-                                                                vpsAcknowledged = false,
-                                                            )
-                                                        },
-                                                        onAcknowledgeDeactivation = {
-                                                            if (sshController.activeConnection(alertState.profileId) != null) {
-                                                                alertController.acknowledgeVpsDeactivation()
-                                                            }
-                                                        },
-                                                        onExportSenderScript = { consent ->
-                                                            alertController.exportSenderScript(explicitConsent = consent) { script ->
-                                                                pendingTelegramScriptText = script
-                                                                exportTelegramScriptLauncher.launch("mythen_telegram_sender.py")
-                                                            }
-                                                        },
-                                                    )
+                                                    NotificationSettings(useIndonesian)
                                                 }
 
                                                 showHostPickerForTab == MainNavTab.ACTIVITY && workspaceServers.size > 1 -> {
@@ -1206,6 +1165,26 @@ class MainActivity : ComponentActivity() {
                                         MainNavTab.SETTINGS -> {
                                             when {
                                                 showBackupRestore -> {
+                                                    archiveRequest?.let { request ->
+                                                        ArchivePasswordDialog(
+                                                            isIndonesian = useIndonesian,
+                                                            exporting = request.export,
+                                                            onDismiss = { archiveRequest = null },
+                                                            onConfirm = { chars ->
+                                                                if (archiveRequest !== request || appIsLocked()) {
+                                                                    chars.fill(0.toChar())
+                                                                } else {
+                                                                    archiveRequest = null
+                                                                    syncRecoveryContext()
+                                                                    if (request.export) {
+                                                                        recoveryController.exportBackupToUri(contentResolver, request.uri, chars)
+                                                                    } else {
+                                                                        recoveryController.previewRestoreFromUri(contentResolver, request.uri, chars)
+                                                                    }
+                                                                }
+                                                            },
+                                                        )
+                                                    }
                                                     BackupRestoreScreen(
                                                         state = recoveryState,
                                                         isIndonesian = useIndonesian,
@@ -1213,17 +1192,13 @@ class MainActivity : ComponentActivity() {
                                                         onToggleExportCategory = { cat ->
                                                             recoveryController.toggleExportCategory(cat)
                                                         },
-                                                        onRequestExportSaf = { passphraseChars ->
-                                                            pendingExportPassphrase?.fill('\u0000')
-                                                            pendingExportPassphrase = passphraseChars
+                                                        onRequestExportSaf = {
                                                             exportBackupLauncher.launch("mythen-backup.mythenbak")
                                                         },
                                                         onSelectConflictPolicy = { policy ->
                                                             recoveryController.setConflictPolicy(policy)
                                                         },
-                                                        onRequestImportSaf = { passphraseChars ->
-                                                            pendingImportPassphrase?.fill('\u0000')
-                                                            pendingImportPassphrase = passphraseChars
+                                                        onRequestImportSaf = {
                                                             importBackupLauncher.launch(arrayOf("application/octet-stream", "*/*"))
                                                         },
                                                         onToggleRestoreCategory = { cat ->
@@ -1239,63 +1214,7 @@ class MainActivity : ComponentActivity() {
                                                 }
 
                                                 showNotificationsScreen -> {
-                                                    NotificationsTelegramScreen(
-                                                        state = alertState,
-                                                        isIndonesian = useIndonesian,
-                                                        onBack = { showNotificationsScreen = false },
-                                                        onRequestAndroidPermission = { requestNotificationsPermission() },
-                                                        onToggleDeviceAlerts = { enabled ->
-                                                            alertController.setDeviceAlertsEnabled(enabled)
-                                                        },
-                                                        onStartChallenge = { recipientIdText, chatType ->
-                                                            alertController.startPairingChallenge(recipientIdText, chatType)
-                                                        },
-                                                        onVerifyChallenge = { code, observedRecipientText, chatType ->
-                                                            alertController.verifyChallengeResponse(code, observedRecipientText, chatType)
-                                                        },
-                                                        onSendApprovedTest = { consent ->
-                                                            val locale = currentAlertLocale()
-                                                            ioExecutor.execute {
-                                                                alertController.sendApprovedTest(consent, locale)
-                                                            }
-                                                        },
-                                                        onConfirmReceipt = { confirmed ->
-                                                            alertController.confirmReceiptInApp(confirmed)
-                                                        },
-                                                        onToggleEventType = { eventType ->
-                                                            alertController.toggleEventType(eventType)
-                                                        },
-                                                        onEnableRoutineAlerts = {
-                                                            alertController.enableRoutineAlerts()
-                                                        },
-                                                        onCancelPairing = {
-                                                            alertController.cancelPairing()
-                                                        },
-                                                        onDisableOnline = {
-                                                            val online = sshController.activeConnection(alertState.profileId) != null
-                                                            alertController.disableTelegram(
-                                                                vpsOnline = online,
-                                                                vpsAcknowledged = online,
-                                                            )
-                                                        },
-                                                        onDisableOffline = {
-                                                            alertController.disableTelegram(
-                                                                vpsOnline = false,
-                                                                vpsAcknowledged = false,
-                                                            )
-                                                        },
-                                                        onAcknowledgeDeactivation = {
-                                                            if (sshController.activeConnection(alertState.profileId) != null) {
-                                                                alertController.acknowledgeVpsDeactivation()
-                                                            }
-                                                        },
-                                                        onExportSenderScript = { consent ->
-                                                            alertController.exportSenderScript(explicitConsent = consent) { script ->
-                                                                pendingTelegramScriptText = script
-                                                                exportTelegramScriptLauncher.launch("mythen_telegram_sender.py")
-                                                            }
-                                                        },
-                                                    )
+                                                    NotificationSettings(useIndonesian)
                                                 }
 
                                                 else -> {
@@ -1342,6 +1261,17 @@ class MainActivity : ComponentActivity() {
                                                                 onToggleAutoCleanup = { enabled ->
                                                                     recoveryController.setAutoCleanupEnabled(enabled)
                                                                 },
+                                                                onRunAutoCleanup = {
+                                                                    val storeId = recoveryState.selectedStoreId
+                                                                    ioExecutor.execute {
+                                                                        refreshStoreConnectivityAndCandidatesBlocking(storeId)
+                                                                        val outcome = recoveryController.runAutomaticCleanup()
+                                                                        if (outcome != null && outcome.confirmedCount > 0) {
+                                                                            chatController.refreshConversations()
+                                                                            syncRecoveryContext()
+                                                                        }
+                                                                    }
+                                                                },
                                                                 onPreviewCleanup = {
                                                                     val storeId = recoveryState.selectedStoreId
                                                                     ioExecutor.execute {
@@ -1349,9 +1279,10 @@ class MainActivity : ComponentActivity() {
                                                                         recoveryController.previewCleanup()
                                                                     }
                                                                 },
-                                                                onConfirmCleanup = {
+                                                                onConfirmCleanup = confirm@{
+                                                                    val expectedToken = recoveryState.cleanupPreview?.tokenId ?: return@confirm
                                                                     ioExecutor.execute {
-                                                                        val outcome = recoveryController.commitCleanupBatch(userConfirmedBatch = true)
+                                                                        val outcome = recoveryController.commitCleanupBatch(userConfirmedBatch = true, expectedTokenId = expectedToken)
                                                                         if (outcome != null && outcome.confirmedCount > 0) {
                                                                             chatController.refreshConversations()
                                                                             syncRecoveryContext()
@@ -1492,11 +1423,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun wipeTransientStateOnLock() {
-        pendingExportPassphrase?.fill('\u0000')
-        pendingExportPassphrase = null
-        pendingImportPassphrase?.fill('\u0000')
-        pendingImportPassphrase = null
-        pendingTelegramScriptText = null
+        codexTarget = null
+        archiveRequest = null
+        if (::alertController.isInitialized) alertController.onLockOrBackground()
         if (::sshController.isInitialized) {
             sshController.onLockOrBackground()
         }
@@ -1508,6 +1437,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun canUseLiveConnection(): Boolean {
+        val current = uiState ?: return false
+        return !didEnterBackground && !current.locked && !current.storageUnavailable && !isDestroyed
+    }
+
     private fun liveRemoteExecutorFor(profileId: String): RemoteCommandExecutor? {
         if (!::sshController.isInitialized) return null
         val liveNow = sshController.activeConnection(profileId) ?: return null
@@ -1515,6 +1449,9 @@ class MainActivity : ComponentActivity() {
         return RemoteCommandExecutor { command, stdin, timeoutMs, maxOutputBytes ->
             val active = sshController.activeConnection(profileId)
                 ?: throw IllegalStateException("vps_offline")
+            if (active !== liveNow || !active.active || !canUseLiveConnection()) {
+                throw IllegalStateException("vps_offline")
+            }
             val result = active.execCommand(
                 command = command,
                 stdin = stdin,
@@ -1532,18 +1469,19 @@ class MainActivity : ComponentActivity() {
 
     private fun liveCleanupDeleteExecutorFor(targetStoreId: String): CleanupDeleteExecutor? {
         if (targetStoreId == DEVICE_STORE_ID) {
+            val boundScopes = candidateScopesByKey.toMap()
             return CleanupDeleteExecutor { expected, _, _, storeId, _ ->
-                val scope = candidateScopesByKey["$storeId:${expected.conversationId}"]
-                    ?: findDeviceConversationScopeById(expected.conversationId)
+                val scope = boundScopes["$storeId:${expected.conversationId}"]
+                    ?.takeIf { it != chatState.selectedConversationScope && chatState.draftByConversation[it.conversationId].isNullOrBlank() }
                     ?: return@CleanupDeleteExecutor DeletionOutcome.RETAINED_CHANGED
                 when (
-                    deviceChatStore.deleteConversation(
+                    val deleted = deviceChatStore.deleteConversation(
                         scope = scope,
                         expectedRevision = expected.revision.toLong(),
                         authorized = true,
                     )
                 ) {
-                    is StoreResult.Ok -> DeletionOutcome.CONFIRMED
+                    is StoreResult.Ok -> if (deleted.value) DeletionOutcome.CONFIRMED else DeletionOutcome.RETAINED_CHANGED
                     is StoreResult.Conflict -> DeletionOutcome.RETAINED_CHANGED
                     is StoreResult.Denied -> DeletionOutcome.RETAINED_SKIPPED
                     is StoreResult.ReadOnly,
@@ -1559,8 +1497,9 @@ class MainActivity : ComponentActivity() {
             val profileId = targetStoreId.removePrefix(VPS_STORE_PREFIX)
             val profile = sshState.profiles.firstOrNull { it.profile.id == profileId }?.profile
                 ?: return null
-            val remoteExecutor = liveRemoteExecutorFor(profileId) ?: return null
+            val remoteExecutor = cleanupExecutors[targetStoreId] ?: return null
             val vpsStore = VpsSqliteChatStore(
+                verifiedProfile = profile,
                 executor = remoteExecutor,
                 accessValidator = { _, _, workspace ->
                     VpsAccessState(
@@ -1573,7 +1512,7 @@ class MainActivity : ComponentActivity() {
                 },
             )
             return CleanupDeleteExecutor { expected, _, _, _, _ ->
-                if (liveRemoteExecutorFor(profileId) == null) {
+                if (cleanupExecutors[targetStoreId] !== remoteExecutor || liveRemoteExecutorFor(profileId) == null) {
                     return@CleanupDeleteExecutor DeletionOutcome.UNKNOWN_INTERRUPTED
                 }
                 val scope = ChatScope(
@@ -1583,6 +1522,7 @@ class MainActivity : ComponentActivity() {
                     storeKind = ChatStoreKind.VPS_SQLITE,
                     conversationId = expected.conversationId,
                 )
+                if (chatState.selectedConversationScope == scope || !chatState.draftByConversation[scope.conversationId].isNullOrBlank()) return@CleanupDeleteExecutor DeletionOutcome.RETAINED_CHANGED
                 when (
                     val delRes = vpsStore.deleteConversation(
                         scope = scope,
@@ -1609,38 +1549,36 @@ class MainActivity : ComponentActivity() {
         return null
     }
 
-    private fun liveTelegramSenderTransportFor(profileId: String): TelegramSenderTransport? {
-        if (!::sshController.isInitialized) return null
-        val conn = sshController.activeConnection(profileId) ?: return null
-        if (!conn.active) return null
-        return TelegramSenderTransport { recipientId, text ->
-            val liveConn = sshController.activeConnection(profileId)
-                ?: return@TelegramSenderTransport TransportResult.FAILED
-            if (!liveConn.active || recipientId <= 0L) {
-                return@TelegramSenderTransport TransportResult.FAILED
-            }
-            val stdinBytes = JSONObject()
-                .put("recipient_id", recipientId)
-                .put("text", text)
-                .toString()
-                .toByteArray(Charsets.UTF_8)
-            val execOut = try {
-                liveConn.execCommand(
-                    command = VPS_TELEGRAM_DISPATCH_CMD,
-                    stdin = stdinBytes,
-                    timeoutMs = 15_000L,
-                    maxOutputBytes = 16_384,
-                )
-            } catch (_: Exception) {
-                return@TelegramSenderTransport TransportResult.TIMEOUT_UNCERTAIN
-            }
-            when (execOut.stdout.toString(Charsets.UTF_8).trim()) {
-                "accepted" -> if (execOut.exitCode == 0) TransportResult.ACCEPTED else TransportResult.FAILED
-                "rate_limited" -> TransportResult.RATE_LIMITED
-                "timeout_uncertain" -> TransportResult.TIMEOUT_UNCERTAIN
-                else -> TransportResult.FAILED
-            }
-        }
+    @androidx.compose.runtime.Composable
+    private fun NotificationSettings(useIndonesian: Boolean) {
+        val target = sshState.profiles.firstOrNull { it.profile.id == alertState.profileId }?.profile?.target
+        NotificationsTelegramScreen(
+            state = alertState,
+            isIndonesian = useIndonesian,
+            serverLabel = target?.let { "${it.account}@${it.host}:${it.port}" }.orEmpty(),
+            onBack = { showNotificationsScreen = false },
+            onRequestAndroidPermission = { requestNotificationsPermission() },
+            onToggleDeviceAlerts = { alertController.setDeviceAlertsEnabled(it) },
+            onCheckSender = { alertController.checkSender() },
+            onStartChallenge = { id, type -> alertController.startPairingChallenge(id, type) },
+            onVerifyChallenge = { challengeId -> alertController.verifyChallengeResponse(challengeId) },
+            onSendApprovedTest = { alertController.sendApprovedTest(it, currentAlertLocale()) },
+            onConfirmReceipt = { alertController.confirmReceiptInApp(it) },
+            onToggleEventType = { alertController.toggleEventType(it) },
+            onEnableRoutineAlerts = { alertController.enableRoutineAlerts() },
+            onCancelPairing = { alertController.cancelPairing() },
+            onDisableOnline = {
+                alertController.disableTelegram(vpsOnline = true, vpsAcknowledged = false)
+            },
+            onDisableOffline = { alertController.disableTelegram(vpsOnline = false, vpsAcknowledged = false) },
+            onAcknowledgeDeactivation = { alertController.checkDisabled() },
+            onExportSenderScript = { consent ->
+                alertController.exportSenderScript(explicitConsent = consent) { script ->
+                    pendingTelegramScriptText = script
+                    exportTelegramScriptLauncher.launch("mythen_telegram_sender.py")
+                }
+            },
+        )
     }
 
     private fun selectActiveHostProfile(profile: SshProfile) {
@@ -1653,7 +1591,7 @@ class MainActivity : ComponentActivity() {
             agentController.refreshConnectionStatus()
         }
         if (::chatController.isInitialized) {
-            val needSelect = chatState.profileId != profile.id ||
+            val needSelect = !chatController.matchesProfile(profile) ||
                 chatState.account != profile.target.account ||
                 chatState.hostLabel != profile.label
             if (needSelect) {
@@ -1681,9 +1619,6 @@ class MainActivity : ComponentActivity() {
 
     private fun reconcileActiveHostAndSync() {
         val profiles = sshState.profiles
-        if (profiles.isNotEmpty()) {
-            migrateUnboundLocalDeviceChats(profiles.first().profile)
-        }
         val selectedSshId = sshState.selectedProfileId
         val nextView = when {
             selectedSshId != null && profiles.any { it.profile.id == selectedSshId } ->
@@ -1697,6 +1632,7 @@ class MainActivity : ComponentActivity() {
             selectActiveHostProfile(nextView.profile)
         } else {
             activeHostProfileId = null
+            if (::chatController.isInitialized) chatController.refreshConversations()
             syncRecoveryContext()
         }
     }
@@ -1731,7 +1667,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         if (::recoveryController.isInitialized && recoveryState.selectedStoreId == "$VPS_STORE_PREFIX$pid") {
-                            refreshStoreConnectivityAndCandidates("$VPS_STORE_PREFIX$pid")
+                            recoveryController.setHostConnected(true)
                         }
                     }
 
@@ -1908,6 +1844,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val cleanupExecutors = ConcurrentHashMap<String, RemoteCommandExecutor>()
+
     private fun syncRecoveryContext() {
         if (!::recoveryController.isInitialized || !::sshController.isInitialized) return
         val currentApp = uiState ?: controller.state
@@ -1920,7 +1858,10 @@ class MainActivity : ComponentActivity() {
             profiles.forEach { p -> add("$VPS_STORE_PREFIX${p.id}") }
         }
 
-        val allDeviceConversations = loadAllDeviceConversations(profiles)
+        val allDeviceConversations = loadAllDeviceConversations(profiles) ?: run {
+            recoveryController.invalidateUnavailableStore()
+            return
+        }
         val portableDeviceThreads = allDeviceConversations.map { conv -> conv.toPortableThread() }
         val exportCandidates = portableDeviceThreads.map { thread ->
             ExportChatCandidate(thread = thread, historyMode = ChatHistoryMode.DEVICE_ONLY)
@@ -1939,7 +1880,7 @@ class MainActivity : ComponentActivity() {
             locale = currentApp.locale.name,
             appearance = "SYSTEM",
             sessionLayout = currentApp.sessionLayout.name,
-            retentionLimits = listOf(recoveryState.policy.copy(autoCleanupEnabled = false)),
+            retentionLimits = recoveryController.portableLimits(stores),
         ).sanitized()
 
         val backupStore = BackupDeviceStore(
@@ -1990,14 +1931,25 @@ class MainActivity : ComponentActivity() {
         }
         val profileId = storeId.removePrefix(VPS_STORE_PREFIX)
         val profile = sshState.profiles.firstOrNull { it.profile.id == profileId }?.profile
-        val remoteExec = liveRemoteExecutorFor(profileId)
-        if (profile == null || remoteExec == null) {
+        val connection = sshController.activeConnection(profileId)
+        cleanupExecutors.remove(storeId)
+        if (profile?.pin == null || connection == null) {
             cachedVpsCandidatesByStore.remove(storeId)
             recoveryController.setHostConnected(false)
             return
         }
 
+        val remoteExec = RemoteCommandExecutor { command, stdin, timeoutMs, maxOutputBytes ->
+            check(canUseLiveConnection() && sshController.activeConnection(profileId) === connection)
+            val result = connection.execCommand(
+                command = command, stdin = stdin, timeoutMs = timeoutMs, maxOutputBytes = maxOutputBytes,
+            )
+            RemoteExecOutput(
+                exitCode = result.exitCode, stdout = result.stdout, stderr = result.stderr, truncated = result.truncated,
+            )
+        }
         val vpsStore = VpsSqliteChatStore(
+            verifiedProfile = profile,
             executor = remoteExec,
             accessValidator = { _, _, workspace ->
                 VpsAccessState(
@@ -2016,206 +1968,127 @@ class MainActivity : ComponentActivity() {
                     candidateScopesByKey["$storeId:${conv.scope.conversationId}"] = conv.scope
                     conv.toRetentionCandidate(storeId = storeId, nowMs = nowMs)
                 }.distinctBy { it.conversationId }
+                if (recoveryController.state.selectedStoreId != storeId ||
+                    sshController.activeConnection(profileId) !== connection
+                ) return
+                cleanupExecutors[storeId] = remoteExec
                 cachedVpsCandidatesByStore[storeId] = mapped
                 recoveryController.setHostConnected(true)
                 syncRecoveryContext()
             }
             else -> {
                 cachedVpsCandidatesByStore.remove(storeId)
-                recoveryController.setHostConnected(liveRemoteExecutorFor(profileId) != null)
+                if (recoveryController.state.selectedStoreId == storeId) recoveryController.setHostConnected(false)
             }
         }
     }
 
     private fun commitAndApplyValidatedRestore() {
-        val outcome = recoveryController.commitRestore(userConfirmed = true)
-        if (outcome !is RestoreCommitResult.Committed) return
-
-        // 1. Apply restored portable settings (never enables auto-cleanup or disables device lock).
-        if (outcome.appliedSettings) {
-            val applied = outcome.store.settings
-            if (applied != null) {
-                AppLocale.entries.firstOrNull { it.name == applied.locale }?.let { nextLocale ->
-                    controller.setLocale(nextLocale)
+        val previousLocale = controller.state.locale
+        val previousLayout = controller.state.sessionLayout
+        recoveryController.commitRestore(userConfirmed = true) { outcome ->
+            // Validate every thread before writing anything. Never bind a portable thread to
+            // the selected VPS or reuse a device key alias supplied by an archive.
+            val threads = try {
+                outcome.addedChats.map { thread ->
+                    val messages = thread.messages.map { item ->
+                        ChatMessage(
+                            messageId = item.messageId,
+                            role = ChatRole.valueOf(item.role),
+                            text = item.text,
+                            saveState = if (item.complete) SaveState.SAVED else SaveState.INCOMPLETE_STREAM,
+                            createdAtMs = item.recordedAtMs,
+                            recordedAtMs = item.recordedAtMs,
+                        )
+                    }
+                    ChatConversation(
+                        scope = ChatScope(
+                            principal = LOCAL_FALLBACK_PRINCIPAL,
+                            profileId = LOCAL_FALLBACK_PROFILE_ID,
+                            workspace = PERSONAL_WORKSPACE,
+                            storeKind = ChatStoreKind.DEVICE_ENCRYPTED,
+                            conversationId = thread.conversationId,
+                        ),
+                        title = thread.title,
+                        revision = maxOf(1L, messages.size.toLong()),
+                        createdAtMs = minOf(thread.updatedAtMs, messages.minOfOrNull { it.createdAtMs } ?: thread.updatedAtMs),
+                        updatedAtMs = thread.updatedAtMs,
+                        messages = messages,
+                        active = false,
+                    )
                 }
-                SessionLayout.entries.firstOrNull { it.name == applied.sessionLayout }?.let { nextLayout ->
-                    controller.setSessionLayout(nextLayout)
-                    terminalController.setLayout(nextLayout)
+            } catch (_: Exception) {
+                return@commitRestore false
+            }
+
+            // Pre-validate settings enums before mutating any persistent store.
+            val settings = outcome.store.settings
+            val nextLocaleAndLayout = if (outcome.appliedSettings && settings != null) {
+                try {
+                    AppLocale.valueOf(settings.locale) to SessionLayout.valueOf(settings.sessionLayout)
+                } catch (_: Exception) {
+                    return@commitRestore false
                 }
-            }
-        }
-
-        // 2. Import restored SSH profiles strictly inactive, unpinned (pin = null), and key-free (FR-043, SEC-019).
-        if (outcome.addedProfiles.isNotEmpty()) {
-            for (restored in outcome.addedProfiles) {
-                val p = restored.profile
-                sshController.addProfile(
-                    label = p.label,
-                    host = p.target.host,
-                    portText = p.target.port.toString(),
-                    account = p.target.account,
-                    jumpProfileId = null,
-                )
-            }
-            sshController.backToList()
-        }
-
-        // 3. Persist restored device-only Chat threads into encrypted device store.
-        if (outcome.addedChats.isNotEmpty()) {
-            val targetProfile = activeHostProfileId?.let { id ->
-                sshState.profiles.firstOrNull { it.profile.id == id }?.profile
-            } ?: sshState.profiles.firstOrNull()?.profile
-
-            val targetPrincipal = targetProfile?.target?.account ?: LOCAL_FALLBACK_PRINCIPAL
-            val targetProfileId = targetProfile?.id ?: LOCAL_FALLBACK_PROFILE_ID
-
-            for (thread in outcome.addedChats) {
-                persistRestoredDeviceThread(
-                    thread = thread,
-                    principal = targetPrincipal,
-                    profileId = targetProfileId,
-                )
-            }
-        }
-
-        reconcileActiveHostAndSync()
-        if (::chatController.isInitialized) {
-            chatController.refreshConversations()
-        }
-    }
-
-    private fun persistRestoredDeviceThread(
-        thread: PortableChatThread,
-        principal: String,
-        profileId: String,
-    ) {
-        val scope = try {
-            ChatScope(
-                principal = principal,
-                profileId = profileId,
-                workspace = PERSONAL_WORKSPACE,
-                storeKind = ChatStoreKind.DEVICE_ENCRYPTED,
-                conversationId = thread.conversationId,
-            )
-        } catch (_: IllegalArgumentException) {
-            return
-        }
-
-        if (thread.messages.isEmpty()) return
-        var expectedRev = when (val existing = deviceChatStore.loadConversation(scope)) {
-            is StoreResult.Ok -> existing.value?.revision ?: 0L
-            else -> 0L
-        }
-        for (portableMsg in thread.messages) {
-            val role = ChatRole.entries.firstOrNull { it.name == portableMsg.role } ?: ChatRole.USER
-            val chatMsg = try {
-                ChatMessage(
-                    messageId = portableMsg.messageId,
-                    role = role,
-                    text = portableMsg.text,
-                    saveState = if (portableMsg.complete) SaveState.SAVED else SaveState.INCOMPLETE_STREAM,
-                    createdAtMs = portableMsg.recordedAtMs,
-                    recordedAtMs = portableMsg.recordedAtMs,
-                )
-            } catch (_: IllegalArgumentException) {
-                continue
-            }
-            val appended = deviceChatStore.appendMessage(
-                scope = scope,
-                expectedRevision = expectedRev,
-                message = chatMsg,
-                title = thread.title,
-                modelRouteId = null,
-                nowMs = maxOf(thread.updatedAtMs, portableMsg.recordedAtMs),
-            )
-            if (appended is StoreResult.Ok) {
-                expectedRev = appended.value.revision
             } else {
-                break
+                null
             }
-        }
-    }
 
-    private fun migrateUnboundLocalDeviceChats(targetProfile: SshProfile) {
-        val unbound = deviceChatStore.listConversations(
-            principal = LOCAL_FALLBACK_PRINCIPAL,
-            profileId = LOCAL_FALLBACK_PROFILE_ID,
-            workspace = PERSONAL_WORKSPACE,
-        )
-        if (unbound !is StoreResult.Ok || unbound.value.isEmpty()) return
+            val addedScopes = threads.mapTo(mutableSetOf()) { it.scope }
+            if (threads.isNotEmpty() && deviceChatStore.importDeviceThreads(threads) !is StoreResult.Ok) {
+                return@commitRestore false
+            }
 
-        for (conv in unbound.value) {
-            val newScope = try {
-                ChatScope(
-                    principal = targetProfile.target.account,
-                    profileId = targetProfile.id,
-                    workspace = PERSONAL_WORKSPACE,
-                    storeKind = ChatStoreKind.DEVICE_ENCRYPTED,
-                    conversationId = conv.scope.conversationId,
-                )
-            } catch (_: IllegalArgumentException) {
-                continue
-            }
-            var rev = 0L
-            var migratedAll = true
-            for (msg in conv.messages) {
-                val res = deviceChatStore.appendMessage(
-                    scope = newScope,
-                    expectedRevision = rev,
-                    message = msg,
-                    title = conv.title,
-                    modelRouteId = conv.modelRouteId,
-                    nowMs = conv.updatedAtMs,
-                )
-                if (res is StoreResult.Ok) {
-                    rev = res.value.revision
-                } else {
-                    migratedAll = false
-                    break
-                }
-            }
-            if (migratedAll) {
-                deviceChatStore.deleteConversation(
-                    scope = conv.scope,
-                    expectedRevision = conv.revision,
-                    authorized = true,
-                )
-            }
-        }
-    }
-
-    private fun loadAllDeviceConversations(profiles: List<SshProfile>): List<ChatConversation> {
-        val byConversationId = LinkedHashMap<String, ChatConversation>()
-        for (profile in profiles) {
-            val res = deviceChatStore.listConversations(
-                principal = profile.target.account,
-                profileId = profile.id,
-                workspace = PERSONAL_WORKSPACE,
+            val addedProfileIds = sshController.importInactiveProfilesReturningIds(
+                outcome.addedProfiles.map { it.profile },
             )
-            if (res is StoreResult.Ok) {
-                res.value.forEach { conv ->
-                    byConversationId.putIfAbsent(conv.scope.conversationId, conv)
+            if (addedProfileIds == null) {
+                deviceChatStore.removeImportedThreads(addedScopes)
+                return@commitRestore false
+            }
+
+            if (nextLocaleAndLayout != null) {
+                val (locale, layout) = nextLocaleAndLayout
+                val applied = try {
+                    controller.setLocale(locale)
+                    controller.setSessionLayout(layout)
+                    terminalController.setLayout(layout)
+                    !controller.state.storageUnavailable
+                } catch (_: Exception) {
+                    false
+                }
+                if (!applied) {
+                    runCatching {
+                        controller.setLocale(previousLocale)
+                        controller.setSessionLayout(previousLayout)
+                        terminalController.setLayout(previousLayout)
+                    }
+                    sshController.rollbackImportedProfiles(addedProfileIds.toSet())
+                    deviceChatStore.removeImportedThreads(addedScopes)
+                    return@commitRestore false
                 }
             }
-        }
-        val unbound = deviceChatStore.listConversations(
-            principal = LOCAL_FALLBACK_PRINCIPAL,
-            profileId = LOCAL_FALLBACK_PROFILE_ID,
-            workspace = PERSONAL_WORKSPACE,
-        )
-        if (unbound is StoreResult.Ok) {
-            unbound.value.forEach { conv ->
-                byConversationId.putIfAbsent(conv.scope.conversationId, conv)
-            }
-        }
-        return byConversationId.values.toList()
+            true
+        } ?: return
+        syncRecoveryContext()
+        if (::chatController.isInitialized) chatController.refreshConversations()
     }
 
-    private fun findDeviceConversationScopeById(conversationId: String): ChatScope? {
-        val profiles = sshState.profiles.map { it.profile }
-        return loadAllDeviceConversations(profiles)
-            .firstOrNull { it.scope.conversationId == conversationId }
-            ?.scope
+    private fun loadAllDeviceConversations(profiles: List<SshProfile>): List<ChatConversation>? {
+        val all = mutableListOf<ChatConversation>()
+        val scopes = profiles.map { it.target.account to it.id } + (LOCAL_FALLBACK_PRINCIPAL to LOCAL_FALLBACK_PROFILE_ID)
+        for ((principal, profileId) in scopes) {
+            val result = deviceChatStore.listConversations(principal, profileId, PERSONAL_WORKSPACE)
+            if (result !is StoreResult.Ok) return null
+            all.addAll(result.value)
+        }
+        // Refuse incomplete archives and ambiguous deletion when v1 cannot represent a thread.
+        if (all.distinctBy { it.scope.conversationId }.size != all.size ||
+            all.any { thread ->
+                thread.scope.conversationId.length > 128 ||
+                    thread.messages.any { it.messageId.length > 128 || it.text.length > PortableChatMessage.MAX_MESSAGE_TEXT_CHARS }
+            }
+        ) return null
+        return all
     }
 
     private fun ChatConversation.toPortableThread(): PortableChatThread {
@@ -2226,15 +2099,15 @@ class MainActivity : ComponentActivity() {
             .ifEmpty { "Chat" }
         val portableMessages = messages.map { msg ->
             PortableChatMessage(
-                messageId = msg.messageId.take(128),
+                messageId = msg.messageId,
                 role = msg.role.name,
-                text = msg.text.take(PortableChatMessage.MAX_MESSAGE_TEXT_CHARS),
+                text = msg.text,
                 recordedAtMs = (msg.recordedAtMs ?: msg.createdAtMs).coerceAtLeast(0L),
                 complete = msg.saveState == SaveState.SAVED,
             )
         }
         return PortableChatThread(
-            conversationId = scope.conversationId.take(128),
+            conversationId = scope.conversationId,
             title = safeTitle,
             updatedAtMs = updatedAtMs.coerceAtLeast(0L),
             messages = portableMessages,
@@ -2254,7 +2127,7 @@ class MainActivity : ComponentActivity() {
             it.scope == scope && it.hasUnresolvedSave
         }
         val isCurrentlySelected = chatState.selectedConversationScope == scope
-        val isProtectedActive = isCurrentlySelected || hasDraft || hasUnresolved
+        val isProtectedActive = active || isCurrentlySelected || hasDraft || hasUnresolved || revision !in 1L..Int.MAX_VALUE.toLong()
 
         return RetentionCandidate(
             conversationId = scope.conversationId,
@@ -2291,8 +2164,8 @@ class MainActivity : ComponentActivity() {
         val secureNow = DeviceAuthHelper.isDeviceSecure(this)
         deviceSecure = secureNow
         if (!secureNow) {
-            // Test devices without OS screen lock use explicit local confirmation only.
-            controller.unlock(true)
+            // Return to the lock screen after setup. Successful device authentication is still required.
+            runCatching { startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
             return
         }
         val intent = DeviceAuthHelper.createConfirmCredentialIntent(this, title, description)
@@ -2338,71 +2211,5 @@ class MainActivity : ComponentActivity() {
         const val LOCAL_FALLBACK_PRINCIPAL = "local-owner"
         const val LOCAL_FALLBACK_PROFILE_ID = "local-device"
 
-        // Static Python 3 Telegram sender command using double quotes only (zero shell interpolation,
-        // zero single quotes, bot token read exclusively from 0600 ~/.config/mythen/telegram.json on VPS).
-        val VPS_TELEGRAM_DISPATCH_CMD: String = buildString {
-            append("python3 -c '")
-            append(
-                """
-import json, os, stat, sys, urllib.error, urllib.request
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise ValueError("redirect_blocked")
-def main():
-    p = os.path.expanduser("~/.config/mythen/telegram.json")
-    st = os.lstat(p)
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-        sys.stdout.write("failed\n")
-        return 1
-    if st.st_uid != os.getuid() or (st.st_mode & 0o077) != 0:
-        sys.stdout.write("failed\n")
-        return 1
-    with open(p, "r", encoding="utf-8") as fh:
-        cfg = json.load(fh)
-    token = cfg.get("bot_token", "")
-    if not isinstance(token, str) or ":" not in token:
-        sys.stdout.write("failed\n")
-        return 1
-    raw = sys.stdin.buffer.read(4097)
-    if not raw or len(raw) > 4096:
-        sys.stdout.write("failed\n")
-        return 1
-    inp = json.loads(raw.decode("utf-8"))
-    rid = inp.get("recipient_id", 0)
-    txt = inp.get("text", "")
-    cfg_rid = cfg.get("recipient_id")
-    if isinstance(rid, bool) or not isinstance(rid, int) or rid <= 0:
-        sys.stdout.write("failed\n")
-        return 1
-    if cfg_rid is not None and cfg_rid != rid:
-        sys.stdout.write("failed\n")
-        return 1
-    if not isinstance(txt, str) or not txt or len(txt) > 512:
-        sys.stdout.write("failed\n")
-        return 1
-    body = json.dumps({"chat_id": rid, "text": txt, "allow_paid_broadcast": False, "disable_web_page_preview": True}).encode("utf-8")
-    req = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage", data=body, headers={"Content-Type": "application/json"}, method="POST")
-    opener = urllib.request.build_opener(NoRedirect())
-    try:
-        with opener.open(req, timeout=10) as resp:
-            if 200 <= resp.status < 300:
-                sys.stdout.write("accepted\n")
-                return 0
-            sys.stdout.write("failed\n")
-            return 1
-    except urllib.error.HTTPError as exc:
-        if exc.code == 429:
-            sys.stdout.write("rate_limited\n")
-            return 1
-        sys.stdout.write("failed\n")
-        return 1
-    except Exception:
-        sys.stdout.write("timeout_uncertain\n")
-        return 1
-raise SystemExit(main())
-""".trimIndent(),
-            )
-            append("'")
-        }
     }
 }

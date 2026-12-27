@@ -3,6 +3,7 @@ package com.mythen.core.ssh
 import com.jcraft.jsch.Identity
 import com.mythen.core.ProtectedStorage
 import com.mythen.core.StorageReadResult
+import com.mythen.core.agent.LiveAgentTransport
 import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
@@ -360,6 +361,13 @@ interface SshConnection : Closeable {
     fun inspect(): HostReport
     fun openTerminal(cols: Int = 80, rows: Int = 24): TerminalChannel =
         throw SshFailure(SshProblem.UNSUPPORTED)
+
+    /** Reserve a PTY for a fixed exec request, without typing through an interactive login shell. */
+    fun openPtyCommand(command: String, cols: Int, rows: Int): TerminalChannel =
+        throw SshFailure(SshProblem.UNSUPPORTED)
+
+    /** A new, private stdio process on this connection. Never reuse a shell or a PTY. */
+    fun openCodexChannel(): LiveAgentTransport = throw SshFailure(SshProblem.UNSUPPORTED)
 
     fun execCommand(
         command: String,

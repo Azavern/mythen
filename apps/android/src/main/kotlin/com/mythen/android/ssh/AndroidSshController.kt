@@ -442,6 +442,55 @@ class AndroidSshController(
         emit(snapshot)
     }
 
+    /** Commit the entire portable selection in one catalog write without borrowing any existing key alias. */
+    fun importInactiveProfiles(profiles: List<SshProfile>): Boolean =
+        importInactiveProfilesReturningIds(profiles) != null
+
+    /** Same as [importInactiveProfiles], returning the newly created local IDs for rollback on partial restore failure. */
+    fun importInactiveProfilesReturningIds(profiles: List<SshProfile>): List<String>? {
+        if (profiles.isEmpty()) return emptyList()
+        val addedIds: List<String>
+        val snapshot = synchronized(lock) {
+            if (destroyed || isLocked() || storageUnavailable) return null
+            val additions = profiles.map {
+                SshProfile(id = UUID.randomUUID().toString(), label = it.label, target = it.target)
+            }
+            val next = try {
+                catalog.copy(profiles = catalog.profiles + additions)
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+            if (!store.save(next)) return null
+            catalog = next
+            addedIds = additions.map { it.id }
+            additions.forEach { views[it.id] = ProfileView(profile = it, state = ProfileConnectionState.NEEDS_VERIFY) }
+            snapshotLocked()
+        }
+        emit(snapshot)
+        return addedIds
+    }
+
+    /** Remove only the exact inactive profiles added by a failed multi-store restore batch. */
+    fun rollbackImportedProfiles(profileIds: Set<String>): Boolean {
+        if (profileIds.isEmpty()) return true
+        val snapshot = synchronized(lock) {
+            if (destroyed) return false
+            val remaining = catalog.profiles.filterNot { it.id in profileIds }
+            if (remaining.size == catalog.profiles.size) return true
+            val next = try {
+                catalog.copy(profiles = remaining)
+            } catch (_: IllegalArgumentException) {
+                return false
+            }
+            if (!store.save(next)) return false
+            catalog = next
+            profileIds.forEach { views.remove(it) }
+            snapshotLocked()
+        }
+        emit(snapshot)
+        return true
+    }
+
     override fun addProfile(
         label: String,
         host: String,
@@ -1260,7 +1309,7 @@ class AndroidSshController(
         }
         emit(snapshot)
         if (cancelCleanup != null) {
-            runCleanupOffMain { cancelCleanup?.invoke() }
+            runCleanupOffMain { cancelCleanup.invoke() }
         }
     }
 
@@ -1361,7 +1410,7 @@ class AndroidSshController(
             }
             if (deadConn != null) {
                 notifyProfileDisconnected(id)
-                runCleanupOffMain { deadConn?.close() }
+                runCleanupOffMain { deadConn.close() }
             }
             if (after != null) emit(after)
         }

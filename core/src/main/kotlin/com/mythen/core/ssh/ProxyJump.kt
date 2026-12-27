@@ -1,6 +1,7 @@
 package com.mythen.core.ssh
 
 import com.jcraft.jsch.SocketFactory
+import com.mythen.core.agent.LiveAgentTransport
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Socket
@@ -120,6 +121,16 @@ class ChainedSshConnection(
     override fun openTerminal(cols: Int, rows: Int): TerminalChannel {
         if (!active) throw SshFailure(SshProblem.UNREACHABLE)
         return targetConnection.openTerminal(cols, rows)
+    }
+
+    override fun openPtyCommand(command: String, cols: Int, rows: Int): TerminalChannel {
+        if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+        return targetConnection.openPtyCommand(command, cols, rows)
+    }
+
+    override fun openCodexChannel(): LiveAgentTransport {
+        if (!active) throw SshFailure(SshProblem.UNREACHABLE)
+        return targetConnection.openCodexChannel()
     }
 
     override fun execCommand(

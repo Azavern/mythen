@@ -396,6 +396,7 @@ fun LockScreen(
                 text = strings.lockStorageUnavailable,
                 icon = Icons.Rounded.ErrorOutline,
                 tone = StatusTone.DANGER,
+                politeLiveRegion = true,
                 modifier = Modifier.widthIn(max = 420.dp),
             )
         }
@@ -403,7 +404,7 @@ fun LockScreen(
         Spacer(modifier = Modifier.height(MythenSpacing.md))
 
         PrimaryButton(
-            text = strings.unlockButton,
+            text = if (deviceSecure) strings.unlockButton else strings.setupScreenLock,
             enabled = !state.storageUnavailable,
             onClick = onUnlockClick,
             modifier = Modifier.widthIn(max = 360.dp),

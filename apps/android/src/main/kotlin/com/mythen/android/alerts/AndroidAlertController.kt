@@ -29,9 +29,11 @@ import com.mythen.core.alerts.TelegramPairingManager
 import com.mythen.core.alerts.TelegramRecipient
 import com.mythen.core.alerts.TelegramRouteRecord
 import com.mythen.core.alerts.TelegramRouteState
-import com.mythen.core.alerts.TelegramSenderTransport
+import com.mythen.core.alerts.VpsTelegram
+import com.mythen.core.alerts.TransportResult
+import com.mythen.core.ssh.SshConnection
+import java.util.concurrent.Executors
 import com.mythen.core.alerts.VpsTelegramScriptGenerator
-import com.mythen.core.alerts.redactTelegramBotUrl
 
 data class AlertUiState(
     val principal: String = "personal-owner",
@@ -43,10 +45,10 @@ data class AlertUiState(
     val systemAlertsEmittedCount: Int = 0,
     val telegramRoute: TelegramRouteRecord? = null,
     val activeChallenge: PairingChallenge? = null,
-    val selectedEventTypes: Set<AlertEventType> = setOf(
-        AlertEventType.INPUT_REQUESTED,
-        AlertEventType.TASK_FAILED,
-    ),
+    val selectedEventTypes: Set<AlertEventType> = emptySet(),
+    val config: VpsTelegram.Binding? = null,
+    val busy: Boolean = false,
+    val delivery: TransportResult? = null,
     val lastPairingError: PairingRejectionReason? = null,
     val lastStatusKey: String? = null,
     val lastExportedScriptPreview: String? = null,
@@ -68,7 +70,7 @@ class AndroidAlertController(
     private val isLocked: () -> Boolean,
     private val onStateChanged: (AlertUiState) -> Unit,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val senderTransportProvider: (profileId: String) -> TelegramSenderTransport? = { null },
+    private val connectionProvider: (String) -> SshConnection?,
 ) {
     private val ledger = ActivityLedger()
     private val dispatcher = AndroidNotificationDispatcher(ledger)
@@ -76,30 +78,102 @@ class AndroidAlertController(
     private val pairingManager = TelegramPairingManager(clock = clock, dispatchEngine = dispatchEngine)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stateLock = Any()
+    @Volatile private var generation = 0L
+    private var verifiedUntil = 0L
+    private var testLocale = AlertLocale.EN
+    private var bindingConnection: SshConnection? = null
 
     @Volatile
     private var latestState: AlertUiState = AlertUiState(
-        telegramRoute = pairingManager.route("personal-owner", "default-profile"),
+        telegramRoute = pairingManager.checkSetupEligibility("personal-owner", "default-profile", false),
     )
 
     val state: AlertUiState
         get() = latestState
 
     fun selectContext(principal: String, profileId: String) {
-        val snapshot = synchronized(stateLock) {
-            val route = pairingManager.route(principal, profileId)
-            latestState.copy(
-                principal = principal,
-                profileId = profileId,
-                events = ledger.eventsForProfile(profileId),
-                openedAlert = null,
-                telegramRoute = route,
-                activeChallenge = null,
-                lastPairingError = null,
-                lastStatusKey = null,
-            )
+        if (state.principal == principal && state.profileId == profileId) return
+        generation++
+        val old = state
+        if (old.telegramRoute?.state in pairingStates) pairingManager.cancelPairing(old.principal, old.profileId)
+        bindingConnection = null
+        verifiedUntil = 0L
+        val previous = pairingManager.route(principal, profileId)
+        val route = if (previous.pendingDeactivation) previous
+            else pairingManager.checkSetupEligibility(principal, profileId, false)
+        publish(AlertUiState(
+            principal = principal, profileId = profileId, telegramRoute = route,
+            events = ledger.eventsForProfile(profileId),
+            deviceAlertsEnabled = old.deviceAlertsEnabled,
+            notificationPermissionGranted = old.notificationPermissionGranted,
+            systemAlertsEmittedCount = old.systemAlertsEmittedCount,
+        ))
+    }
+
+    fun onLockOrBackground() {
+        generation++
+        if (state.busy) invalidateBinding()
+    }
+
+    private fun invalidateBinding() {
+        bindingConnection = null
+        verifiedUntil = 0L
+        val route = state.telegramRoute?.takeIf { it.pendingDeactivation }
+            ?: pairingManager.checkSetupEligibility(state.principal, state.profileId, false)
+        publish(state.copy(config = null, busy = false, activeChallenge = null, telegramRoute = route,
+            lastStatusKey = "check_again", selectedEventTypes = emptySet()))
+    }
+
+    /** Only the original connection may run the operation or publish a result. */
+    private fun <T> remote(
+        recheck: Boolean = false,
+        perform: (VpsTelegram) -> T,
+        complete: (T) -> Unit,
+    ) {
+        val captured = state
+        if (isLocked() || captured.busy) return
+        val connection = connectionProvider(captured.profileId)
+        if (connection == null || !connection.active || (!recheck && connection !== bindingConnection)) {
+            invalidateBinding()
+            return
         }
-        publish(snapshot)
+        val token = ++generation
+        publish(captured.copy(busy = true, lastPairingError = null, lastStatusKey = null))
+        worker.execute {
+            fun valid() = generation == token && !isLocked() && connection.active &&
+                connection === connectionProvider(captured.profileId)
+            val result = runCatching {
+                check(valid())
+                perform(VpsTelegram(connection, captured.profileId))
+            }
+            mainHandler.post {
+                if (generation != token) return@post
+                if (!valid() || result.isFailure) {
+                    invalidateBinding()
+                    return@post
+                }
+                bindingConnection = connection
+                latestState = state.copy(busy = false)
+                complete(result.getOrThrow())
+            }
+        }
+    }
+
+    private fun dispatch(event: ActivityEvent) {
+        val route = state.telegramRoute ?: return
+        val config = state.config ?: return
+        val connection = bindingConnection ?: return
+        if (event.profileId != route.profileId || route.state != TelegramRouteState.ENABLED ||
+            event.toAlertEventType() !in route.enabledEvents || !config.enabled || isLocked()) return
+        val token = generation
+        worker.execute {
+            if (generation != token || state.telegramRoute != route || isLocked() ||
+                connectionProvider(route.profileId) !== connection) return@execute
+            val result = VpsTelegram(connection, route.profileId).notify(config, event)
+            mainHandler.post {
+                if (generation == token && state.telegramRoute == route) publish(state.copy(delivery = result))
+            }
+        }
     }
 
     fun refreshPermissionState(context: Context) {
@@ -160,6 +234,7 @@ class AndroidAlertController(
             )
         }
         publish(snapshot)
+        if (emitResult.recordedInActivity) dispatch(event)
         return emitResult
     }
 
@@ -190,134 +265,88 @@ class AndroidAlertController(
         publish(snapshot)
     }
 
-    fun setSetupEligibility(hasSupportedHookOrSender: Boolean, unavailableReason: String? = null) {
-        if (isLocked()) return
-        val snapshot = synchronized(stateLock) {
-            val route = pairingManager.checkSetupEligibility(
-                principal = latestState.principal,
-                profileId = latestState.profileId,
-                hasSupportedHookOrSender = hasSupportedHookOrSender,
-                unavailableReason = unavailableReason?.let(::redactTelegramBotUrl),
-            )
-            latestState.copy(
-                telegramRoute = route,
-                activeChallenge = null,
-                lastPairingError = null,
-            )
+    fun checkSender() {
+        if (state.telegramRoute?.state !in setOf(TelegramRouteState.UNAVAILABLE, TelegramRouteState.DISABLED)) return
+        remote(recheck = true, perform = { it.check() }) { config ->
+            if (config == null) {
+                invalidateBinding()
+                return@remote
+            }
+            // An already enabled remote route may be revoked. Never inherit its delivery grant.
+            val route = pairingManager.checkSetupEligibility(state.principal, state.profileId, !config.enabled)
+            publish(state.copy(telegramRoute = route, config = config, lastStatusKey = "checked"))
         }
-        publish(snapshot)
     }
 
     fun startPairingChallenge(recipientIdText: String, chatType: TelegramChatType) {
-        if (isLocked()) return
-        val parsedId = recipientIdText.trim().toLongOrNull()
-        if (parsedId == null) {
-            val err = synchronized(stateLock) {
-                latestState.copy(lastPairingError = PairingRejectionReason.INVALID_RECIPIENT_ID)
-            }
-            publish(err)
+        if (isLocked() || state.busy || state.telegramRoute?.state != TelegramRouteState.DISABLED) return
+        val config = state.config ?: return
+        if (config.enabled || recipientIdText.toLongOrNull() != config.recipient ||
+            connectionProvider(state.profileId) !== bindingConnection) {
+            invalidateBinding()
             return
         }
-        val snapshot = synchronized(stateLock) {
-            when (
-                val res = pairingManager.startChallenge(
-                    principal = latestState.principal,
-                    profileId = latestState.profileId,
-                    recipient = TelegramRecipient(parsedId, chatType),
-                )
-            ) {
-                is PairingActionResult.Ok -> latestState.copy(
-                    telegramRoute = res.route,
-                    activeChallenge = res.challenge,
-                    lastPairingError = null,
-                    lastStatusKey = "challenge_started",
-                )
-                is PairingActionResult.Rejected -> latestState.copy(
-                    telegramRoute = res.route,
-                    activeChallenge = null,
-                    lastPairingError = res.reason,
-                )
-            }
+        when (val res = pairingManager.startChallenge(state.principal, state.profileId,
+            TelegramRecipient(config.recipient, chatType))) {
+            is PairingActionResult.Ok -> publish(state.copy(
+                telegramRoute = res.route, activeChallenge = res.challenge,
+                selectedEventTypes = emptySet(), lastPairingError = null, lastStatusKey = null,
+            ))
+            is PairingActionResult.Rejected -> publish(state.copy(lastPairingError = res.reason))
         }
-        publish(snapshot)
     }
 
-    fun verifyChallengeResponse(code: String, observedRecipientIdText: String, observedChatType: TelegramChatType) {
-        if (isLocked()) return
-        val observedId = observedRecipientIdText.trim().toLongOrNull()
-        val snapshot = synchronized(stateLock) {
-            val challenge = latestState.activeChallenge ?: return@synchronized latestState.copy(
-                lastPairingError = PairingRejectionReason.NO_ACTIVE_CHALLENGE,
-            )
-            if (observedId == null) {
-                return@synchronized latestState.copy(
-                    lastPairingError = PairingRejectionReason.INVALID_RECIPIENT_ID,
-                )
+    fun verifyChallengeResponse(challengeId: String) {
+        val challenge = state.activeChallenge?.takeIf { it.challengeId == challengeId } ?: return
+        val config = state.config ?: return
+        if (clock() >= challenge.expiresAtMs) {
+            cancelPairing()
+            publish(state.copy(lastPairingError = PairingRejectionReason.CHALLENGE_EXPIRED))
+            return
+        }
+        remote(perform = { it.verify(config, challenge) }) { verified ->
+            if (!verified) {
+                publish(state.copy(lastStatusKey = "proof_missing"))
+                return@remote
             }
-            when (
-                val res = pairingManager.verifyChallengeResponse(
-                    challengeId = challenge.challengeId,
-                    code = code.trim(),
-                    observedPrincipal = latestState.principal,
-                    observedProfileId = latestState.profileId,
-                    observedRecipient = TelegramRecipient(observedId, observedChatType),
-                )
-            ) {
-                is PairingActionResult.Ok -> latestState.copy(
-                    telegramRoute = res.route,
-                    activeChallenge = null,
-                    lastPairingError = null,
-                    lastStatusKey = "challenge_verified_awaiting_test_consent",
-                )
-                is PairingActionResult.Rejected -> latestState.copy(
-                    telegramRoute = res.route,
-                    activeChallenge = if (res.reason == PairingRejectionReason.CHALLENGE_EXPIRED ||
-                        res.reason == PairingRejectionReason.CHALLENGE_REPLAYED
-                    ) {
-                        null
-                    } else {
-                        latestState.activeChallenge
-                    },
-                    lastPairingError = res.reason,
-                )
+            when (val res = pairingManager.verifyChallengeResponse(
+                challengeId, challenge.code, state.principal, state.profileId,
+                TelegramRecipient(config.recipient, TelegramChatType.PRIVATE),
+            )) {
+                is PairingActionResult.Ok -> {
+                    verifiedUntil = challenge.expiresAtMs
+                    publish(state.copy(telegramRoute = res.route, activeChallenge = null))
+                }
+                is PairingActionResult.Rejected -> {
+                    cancelPairing()
+                    publish(state.copy(lastPairingError = res.reason))
+                }
             }
         }
-        publish(snapshot)
     }
 
-    fun sendApprovedTest(
-        separateTestConsent: Boolean,
-        locale: AlertLocale,
-        transport: TelegramSenderTransport? = null,
-    ) {
-        if (isLocked()) return
-        val snapshot = synchronized(stateLock) {
-            val effectiveTransport = transport ?: senderTransportProvider(latestState.profileId)
-                ?: return@synchronized latestState.copy(
-                    lastPairingError = PairingRejectionReason.TEST_SEND_FAILED,
-                    lastStatusKey = "test_sender_unavailable",
-                )
-            when (
-                val res = pairingManager.sendPairingTest(
-                    principal = latestState.principal,
-                    profileId = latestState.profileId,
-                    separateTestConsent = separateTestConsent,
-                    locale = locale,
-                    transport = effectiveTransport,
-                )
-            ) {
-                is PairingActionResult.Ok -> latestState.copy(
-                    telegramRoute = res.route,
-                    lastPairingError = null,
-                    lastStatusKey = "test_sent_awaiting_receipt",
-                )
-                is PairingActionResult.Rejected -> latestState.copy(
-                    telegramRoute = res.route,
-                    lastPairingError = res.reason,
-                )
+    fun sendApprovedTest(separateTestConsent: Boolean, locale: AlertLocale) {
+        if (!separateTestConsent || state.telegramRoute?.state != TelegramRouteState.SETUP_INCOMPLETE) return
+        val config = state.config ?: return
+        val deadline = verifiedUntil
+        if (clock() >= deadline) {
+            cancelPairing()
+            publish(state.copy(lastPairingError = PairingRejectionReason.CHALLENGE_EXPIRED))
+            return
+        }
+        remote(perform = { sender ->
+            check(clock() < deadline)
+            sender.test(config, locale)
+        }) { result ->
+            testLocale = locale
+            val res = pairingManager.sendPairingTest(state.principal, state.profileId, true, locale) { _, _ -> result }
+            if (res is PairingActionResult.Ok) {
+                publish(state.copy(telegramRoute = res.route, delivery = result))
+            } else {
+                cancelPairing()
+                publish(state.copy(delivery = result, lastStatusKey = "test_failed"))
             }
         }
-        publish(snapshot)
     }
 
     fun confirmReceiptInApp(confirmed: Boolean) {
@@ -355,80 +384,58 @@ class AndroidAlertController(
     }
 
     fun enableRoutineAlerts() {
-        if (isLocked()) return
-        val snapshot = synchronized(stateLock) {
-            when (
-                val res = pairingManager.enableRoutineAlerts(
-                    principal = latestState.principal,
-                    profileId = latestState.profileId,
-                    selectedEvents = latestState.selectedEventTypes,
-                )
-            ) {
-                is PairingActionResult.Ok -> latestState.copy(
-                    telegramRoute = res.route,
-                    lastPairingError = null,
-                    lastStatusKey = "telegram_enabled",
-                )
-                is PairingActionResult.Rejected -> latestState.copy(
-                    telegramRoute = res.route,
-                    lastPairingError = res.reason,
-                )
+        val config = state.config ?: return
+        val selected = state.selectedEventTypes
+        if (state.telegramRoute?.state != TelegramRouteState.RECEIPT_CONFIRMED || selected.isEmpty()) return
+        val deadline = verifiedUntil
+        remote(perform = {
+            check(clock() < deadline)
+            it.enable(config, selected, testLocale)
+        }) { enabled ->
+            if (enabled == null) {
+                invalidateBinding()
+                return@remote
+            }
+            when (val res = pairingManager.enableRoutineAlerts(state.principal, state.profileId, selected)) {
+                is PairingActionResult.Ok -> publish(state.copy(
+                    telegramRoute = res.route, config = enabled, lastStatusKey = "telegram_enabled", delivery = null,
+                ))
+                is PairingActionResult.Rejected -> invalidateBinding()
             }
         }
-        publish(snapshot)
     }
 
     fun cancelPairing() {
-        if (isLocked()) return
-        val snapshot = synchronized(stateLock) {
-            val route = pairingManager.cancelPairing(latestState.principal, latestState.profileId)
-            latestState.copy(
-                telegramRoute = route,
-                activeChallenge = null,
-                lastPairingError = null,
-                lastStatusKey = "pairing_cancelled",
-            )
-        }
-        publish(snapshot)
+        if (isLocked() || state.busy || state.telegramRoute?.state !in pairingStates) return
+        verifiedUntil = 0L
+        val route = pairingManager.cancelPairing(state.principal, state.profileId)
+        publish(state.copy(telegramRoute = route, activeChallenge = null, lastPairingError = null,
+            selectedEventTypes = emptySet(), lastStatusKey = null))
     }
 
     fun disableTelegram(vpsOnline: Boolean, vpsAcknowledged: Boolean) {
-        if (isLocked()) return
-        val snapshot = synchronized(stateLock) {
-            val route = pairingManager.disable(
-                principal = latestState.principal,
-                profileId = latestState.profileId,
-                vpsOnline = vpsOnline,
-                vpsAcknowledged = vpsAcknowledged,
-            )
-            latestState.copy(
-                telegramRoute = route,
-                activeChallenge = null,
-                lastPairingError = null,
-                lastStatusKey = if (route.state == TelegramRouteState.PENDING_DEACTIVATION) {
-                    "pending_deactivation_offline"
-                } else {
-                    "telegram_disabled"
-                },
-            )
+        if (isLocked() || state.busy || vpsAcknowledged) return
+        val config = state.config?.takeIf { it.enabled } ?: return
+        generation++
+        val route = pairingManager.disable(state.principal, state.profileId, vpsOnline, false)
+        publish(state.copy(telegramRoute = route, delivery = null, lastPairingError = null))
+        if (vpsOnline) remote(perform = { it.disable(config) }) { confirmed ->
+            if (confirmed) confirmedDisabled() else invalidateBinding()
         }
-        publish(snapshot)
     }
 
-    fun acknowledgeVpsDeactivation() {
-        if (isLocked()) return
-        val snapshot = synchronized(stateLock) {
-            val route = pairingManager.acknowledgeVpsDeactivation(
-                principal = latestState.principal,
-                profileId = latestState.profileId,
-            )
-            latestState.copy(
-                telegramRoute = route,
-                lastPairingError = null,
-                lastStatusKey = "telegram_disabled",
-            )
+    fun checkDisabled() {
+        if (state.telegramRoute?.pendingDeactivation != true) return
+        remote(recheck = true, perform = { it.check() }) { config ->
+            if (config != null && !config.enabled) confirmedDisabled()
+            else publish(state.copy(config = config, lastStatusKey = "still_pending"))
         }
-        publish(snapshot)
+    }
+
+    private fun confirmedDisabled() {
+        pairingManager.acknowledgeVpsDeactivation(state.principal, state.profileId)
+        val route = pairingManager.checkSetupEligibility(state.principal, state.profileId, false)
+        publish(state.copy(telegramRoute = route, config = null, lastStatusKey = "telegram_disabled"))
     }
 
     /**
@@ -503,6 +510,13 @@ class AndroidAlertController(
     }
 
     companion object {
+        private val worker = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "mythen-alerts").apply { isDaemon = true }
+        }
+        private val pairingStates = setOf(
+            TelegramRouteState.CHALLENGE_PENDING, TelegramRouteState.SETUP_INCOMPLETE,
+            TelegramRouteState.TEST_SENT, TelegramRouteState.RECEIPT_CONFIRMED,
+        )
         const val GENERIC_CHANNEL_ID = "mythen_generic_alerts"
 
         fun hasNotificationPermission(context: Context): Boolean {

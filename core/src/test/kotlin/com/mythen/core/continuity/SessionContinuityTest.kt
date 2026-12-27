@@ -530,10 +530,8 @@ class SessionContinuityTest {
             }
         }
 
-        // Exact target quoting ('=mythen_...') prevents prefix collisions and shell interpolation.
-        assertEquals("tmux attach-session -t '=mythen_dev'", tmux.buildAttachCommand("mythen_dev"))
-        assertEquals("tmux detach-client -s '=mythen_dev'", tmux.buildDetachCommand("mythen_dev"))
-        assertEquals("tmux kill-session -t '=mythen_dev'", tmux.buildKillCommand("mythen_dev"))
+        // The tmux format must use the actual delimiter consumed by the parser.
+        assertTrue(tmux.buildCreateCommand("mythen_dev").contains('\t'))
         assertEquals("'a'\\''b'", tmux.shellQuote("a'b"))
         val createWithSpecialDir = tmux.buildCreateCommand("mythen_dev", workingDir = "/srv/it's here")
         assertTrue(createWithSpecialDir.contains("-c '/srv/it'\\''s here'"))
@@ -544,7 +542,6 @@ class SessionContinuityTest {
                 cmd.contains("tmux -V") -> ExecResult(0, "BOOT=$bootA1\nTMUX=tmux 3.4\n".toByteArray(), ByteArray(0), false)
                 cmd.startsWith("tmux new-session") -> ExecResult(0, "\$7\t1735000001\n".toByteArray(), ByteArray(0), false)
                 cmd.contains("display-message") -> ExecResult(0, "BOOT=$bootA1\nmythen_dev\t\$7\t1735000001\t1\n".toByteArray(), ByteArray(0), false)
-                cmd.startsWith("tmux detach-client") -> ExecResult(0, ByteArray(0), ByteArray(0), false)
                 cmd.startsWith("tmux kill-session") -> ExecResult(0, ByteArray(0), ByteArray(0), false)
                 else -> ExecResult(0, ByteArray(0), ByteArray(0), false)
             }
@@ -585,10 +582,25 @@ class SessionContinuityTest {
         assertTrue(reattachOk is TmuxReattachCheck.Verified)
 
         capableConn.executedCommands.clear()
-        val disconnect = tmux.disconnectSession(capableConn, "mythen_dev")
-        assertTrue(disconnect.detachedRemotely)
-        assertFalse(disconnect.terminationSent)
-        assertTrue(capableConn.executedCommands.none { it.contains("kill-session") })
+        val ownChannel = object : com.mythen.core.ssh.TerminalChannel {
+            override var active = true
+            override fun close() { active = false }
+            override fun write(bytes: ByteArray) = error("unexpected send")
+            override fun read(buffer: ByteArray): Int = error("unexpected read")
+            override fun resize(cols: Int, rows: Int) = error("unexpected resize")
+        }
+        tmux.disconnectSession(ownChannel)
+        assertFalse(ownChannel.active)
+        assertTrue(capableConn.executedCommands.isEmpty())
+        assertTrue(tmux.buildAttachCommand(created.binding).contains("'\$7'"))
+
+        // Missing/truncated evidence must not discard a survivor or claim successful termination.
+        val incomplete = ScriptedExecConnection {
+            ExecResult(0, "BOOT=$bootA1\nincomplete\n".toByteArray(), ByteArray(0), false)
+        }
+        assertTrue(tmux.verifyForReattach(incomplete, created.binding) is TmuxReattachCheck.Unreachable)
+        assertTrue(tmux.endSession(incomplete, created.binding) is TmuxEndResult.UnknownStop)
+        assertTrue(incomplete.executedCommands.none { it.contains("kill-session") })
 
         // 4. Reboot (bootId mismatch) refuses stale reattach AND refuses kill-session (SEC-020).
         val rebootedConn = ScriptedExecConnection {
@@ -609,6 +621,7 @@ class SessionContinuityTest {
         // 6. End session with confirmed exit 0 vs dropped connection -> honest UNKNOWN_STOP (FR-047).
         val endConfirmed = tmux.endSession(capableConn, created.binding)
         assertTrue(endConfirmed is TmuxEndResult.ConfirmedStopped)
+        assertTrue(capableConn.executedCommands.last().contains("'\$7'"))
 
         val droppingKillConn = ScriptedExecConnection { cmd ->
             if (cmd.startsWith("tmux kill-session")) {

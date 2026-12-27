@@ -1670,12 +1670,6 @@ sealed interface TmuxReattachCheck {
     data class Unreachable(val reason: String) : TmuxReattachCheck
 }
 
-data class TmuxDisconnectResult(
-    val sessionName: String,
-    val detachedRemotely: Boolean,
-    val terminationSent: Boolean,
-)
-
 sealed interface TmuxEndResult {
     data class ConfirmedStopped(val mayHaveSurvivingChildren: Boolean = true) : TmuxEndResult
     data class UnknownStop(val reason: String) : TmuxEndResult
@@ -1715,33 +1709,23 @@ class TmuxContinuityManager {
         } else {
             ""
         }
-        return "tmux new-session -d -P -F '#{session_id}\\t#{session_created}' -s ${shellQuote(safeName)}$dirArg"
+        return "tmux new-session -d -P -F '#{session_id}\t#{session_created}' -s ${shellQuote(safeName)}$dirArg"
     }
 
     fun buildListCommand(): String =
-        "tmux list-sessions -F '#{session_name}\\t#{session_id}\\t#{session_created}\\t#{session_attached}'"
+        "tmux list-sessions -F '#{session_name}\t#{session_id}\t#{session_created}\t#{session_attached}'"
 
-    fun buildAttachCommand(sessionName: String): String {
-        val safeName = validateSessionName(sessionName)
-        // Prefix '=' forces exact session name matching in tmux rather than prefix matching.
-        return "tmux attach-session -t ${shellQuote("=$safeName")}"
+    // Resolve the verified tmux ID, never a name that can be recycled after verification.
+    fun buildAttachCommand(binding: TmuxAttachmentBinding, readOnly: Boolean = false): String {
+        require(tmuxSessionIdRegex.matches(binding.tmuxSessionId))
+        val flags = if (readOnly) " -r" else ""
+        return "tmux attach-session$flags -t ${shellQuote(binding.tmuxSessionId)}"
     }
 
-    fun buildDetachCommand(sessionName: String): String {
-        val safeName = validateSessionName(sessionName)
-        return "tmux detach-client -s ${shellQuote("=$safeName")}"
-    }
-
-    fun buildKillCommand(sessionName: String): String {
-        val safeName = validateSessionName(sessionName)
-        return "tmux kill-session -t ${shellQuote("=$safeName")}"
-    }
-
-    fun buildVerifySessionCommand(sessionName: String): String {
-        val safeName = validateSessionName(sessionName)
-        val target = shellQuote("=$safeName")
+    private fun buildVerifySessionCommand(sessionName: String): String {
+        val target = shellQuote("=${validateSessionName(sessionName)}:")
         return "printf 'BOOT=%s\\n' \"$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)\"; " +
-            "tmux display-message -p -t $target '#{session_name}\\t#{session_id}\\t#{session_created}\\t#{session_attached}' 2>/dev/null || printf 'MISSING\\n'"
+            "tmux display-message -p -t $target '#{session_name}\t#{session_id}\t#{session_created}\t#{session_attached}'"
     }
 
     fun probeHost(connection: SshConnection): TmuxProbeReport {
@@ -1850,7 +1834,8 @@ class TmuxContinuityManager {
         if (result.exitCode != 0) {
             return TmuxCreateResult.Failed("tmux_create_exit_${result.exitCode}")
         }
-        val firstLine = String(result.stdout, Charsets.UTF_8).trim().lineSequence().firstOrNull().orEmpty()
+        if (result.truncated) return TmuxCreateResult.UnknownCreate("truncated_create")
+        val firstLine = String(result.stdout, Charsets.UTF_8).trim()
         val parts = firstLine.split('\t')
         if (parts.size != 2 || !tmuxSessionIdRegex.matches(parts[0]) || !tmuxCreatedRegex.matches(parts[1])) {
             return TmuxCreateResult.UnknownCreate("unparseable_tmux_create_output")
@@ -1892,26 +1877,18 @@ class TmuxContinuityManager {
         } catch (failure: SshFailure) {
             return TmuxReattachCheck.Unreachable(failure.reason.name.lowercase())
         }
-        if (result.exitCode != 0) {
-            return TmuxReattachCheck.Unreachable("verify_exit_${result.exitCode}")
+        if (result.exitCode != 0 || result.truncated) {
+            return TmuxReattachCheck.Unreachable("verify_failed")
         }
-        val lines = String(result.stdout, Charsets.UTF_8)
-            .replace("\r\n", "\n")
-            .split('\n')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-        val observedBootId = lines.firstOrNull { it.startsWith("BOOT=") }
-            ?.removePrefix("BOOT=")
-            ?.trim()
-            ?.takeIf { bootIdRegex.matches(it) }
-        if (observedBootId == null || observedBootId != expected.bootId) {
+        val lines = String(result.stdout, Charsets.UTF_8).trimEnd().lines()
+        val observedBootId = lines.firstOrNull()?.takeIf { it.startsWith("BOOT=") }
+            ?.removePrefix("BOOT=")?.takeIf { bootIdRegex.matches(it) }
+            ?: return TmuxReattachCheck.Unreachable("boot_unverified")
+        if (observedBootId != expected.bootId) {
             return TmuxReattachCheck.RebootDetected(expected.bootId, observedBootId)
         }
-        val infoLine = lines.firstOrNull { !it.startsWith("BOOT=") } ?: return TmuxReattachCheck.SessionEnded
-        if (infoLine == "MISSING") {
-            return TmuxReattachCheck.SessionEnded
-        }
-        val info = parseTmuxSessionLine(infoLine) ?: return TmuxReattachCheck.SessionEnded
+        if (lines.size != 2) return TmuxReattachCheck.Unreachable("verify_incomplete")
+        val info = parseTmuxSessionLine(lines[1]) ?: return TmuxReattachCheck.Unreachable("verify_malformed")
         if (info.sessionName != safeName ||
             info.tmuxSessionId != expected.tmuxSessionId ||
             info.sessionCreated != expected.sessionCreated
@@ -1919,39 +1896,14 @@ class TmuxContinuityManager {
             return TmuxReattachCheck.ReusedNameMismatch(expected.tmuxSessionId, info.tmuxSessionId)
         }
         return TmuxReattachCheck.Verified(
-            attachCommand = buildAttachCommand(safeName),
+            attachCommand = buildAttachCommand(expected),
             attachedClients = info.attachedClients,
             binding = expected,
         )
     }
 
-    /**
-     * Disconnects the phone view from a persistent tmux session without sending any termination
-     * signal (FR-047).
-     */
-    fun disconnectSession(
-        connection: SshConnection?,
-        sessionName: String,
-    ): TmuxDisconnectResult {
-        val safeName = validateSessionName(sessionName)
-        if (connection == null || !connection.active) {
-            return TmuxDisconnectResult(
-                sessionName = safeName,
-                detachedRemotely = false,
-                terminationSent = false,
-            )
-        }
-        val detached = try {
-            connection.execCommand(buildDetachCommand(safeName), timeoutMs = 5_000L, maxOutputBytes = 1024).exitCode == 0
-        } catch (_: SshFailure) {
-            false
-        }
-        return TmuxDisconnectResult(
-            sessionName = safeName,
-            detachedRemotely = detached,
-            terminationSent = false,
-        )
-    }
+    /** Close just this attachment. Session-wide detach would also disconnect other clients. */
+    fun disconnectSession(channel: com.mythen.core.ssh.TerminalChannel) = channel.close()
 
     /**
      * Explicitly kills one verified tmux session (FR-047, SEC-020). Verifies bootId and session
@@ -1962,7 +1914,6 @@ class TmuxContinuityManager {
         connection: SshConnection,
         expected: TmuxAttachmentBinding,
     ): TmuxEndResult {
-        val safeName = validateSessionName(expected.sessionName)
         when (val verified = verifyForReattach(connection, expected)) {
             is TmuxReattachCheck.RebootDetected ->
                 return TmuxEndResult.RefusedRebooted(verified.expectedBootId, verified.observedBootId)
@@ -1975,7 +1926,7 @@ class TmuxContinuityManager {
             is TmuxReattachCheck.Verified -> Unit
         }
         val killResult = try {
-            connection.execCommand(buildKillCommand(safeName), timeoutMs = 10_000L, maxOutputBytes = 2048)
+            connection.execCommand("tmux kill-session -t ${shellQuote(expected.tmuxSessionId)}", timeoutMs = 10_000L, maxOutputBytes = 2048)
         } catch (failure: SshFailure) {
             return when (failure.reason) {
                 SshProblem.UNREACHABLE, SshProblem.TIMEOUT -> TmuxEndResult.UnknownStop(failure.reason.name.lowercase())

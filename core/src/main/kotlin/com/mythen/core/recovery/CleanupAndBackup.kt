@@ -1509,6 +1509,28 @@ object MythenArchiveCodec {
         }
 
         val available = manifest.selectedCategories.toSet()
+        // A selected subset must not hide a malformed category or an incorrect manifest count.
+        val settings = if (BackupCategory.SETTINGS in available) {
+            val obj = root["settings"] as? JsonObject
+                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "missing_settings_category")
+            recordStrippedKeys(obj, ALLOWED_SETTINGS_KEYS, "settings", strippedFields)
+            parseSettings(obj, strippedFields)
+                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "invalid_settings_category")
+        } else null
+        val profiles = if (BackupCategory.SSH_PROFILES in available) {
+            (root["sshProfiles"] as? JsonArray)?.let { parseProfiles(it, strippedFields) }
+                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "invalid_ssh_profiles_category")
+        } else emptyList()
+        val chats = if (BackupCategory.DEVICE_CHATS in available) {
+            (root["deviceChats"] as? JsonArray)?.let { parseChats(it, strippedFields) }
+                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "invalid_device_chats_category")
+        } else emptyList()
+        if (manifest.settingsCount != (if (settings != null) 1 else 0) ||
+            manifest.sshProfilesCount != profiles.size || manifest.deviceChatsCount != chats.size ||
+            (settings == null && root["settings"]?.let { it !is kotlinx.serialization.json.JsonNull } == true) ||
+            (BackupCategory.SSH_PROFILES !in available && root["sshProfiles"]?.let { it !is kotlinx.serialization.json.JsonNull } == true) ||
+            (BackupCategory.DEVICE_CHATS !in available && root["deviceChats"]?.let { it !is kotlinx.serialization.json.JsonNull } == true)
+        ) return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "manifest_mismatch")
         val effectiveCategories = if (requestedCategories == null) {
             available
         } else {
@@ -1522,12 +1544,8 @@ object MythenArchiveCodec {
 
         // 1. Settings (strict allowlist; never restores automation consent or lock bypass).
         var settingsToApply: PortableSettings? = null
-        if (BackupCategory.SETTINGS in effectiveCategories) {
-            val settingsObj = root["settings"] as? JsonObject
-                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "missing_settings_category")
-            recordStrippedKeys(settingsObj, ALLOWED_SETTINGS_KEYS, "settings", strippedFields)
-            val parsedSettings = parseSettings(settingsObj, strippedFields)
-                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "invalid_settings_category")
+        if (BackupCategory.SETTINGS in effectiveCategories && settings != null) {
+            val parsedSettings = settings
 
             val existing = existingStore.settings
             if (existing == null) {
@@ -1574,16 +1592,12 @@ object MythenArchiveCodec {
         // 2. SSH profiles (always restored inactive, unpinned, with zero key references).
         val profilesToAdd = mutableListOf<RestoredSshProfile>()
         if (BackupCategory.SSH_PROFILES in effectiveCategories) {
-            val profilesArr = root["sshProfiles"] as? JsonArray
-                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "missing_ssh_profiles_category")
-            val parsedProfiles = parseProfiles(profilesArr, strippedFields)
-                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "invalid_ssh_profiles_category")
 
             val usedIds = existingStore.sshProfiles.map { it.id }.toMutableSet()
             val usedTargets = existingStore.sshProfiles.map { it.target }.toMutableSet()
             val existingById = existingStore.sshProfiles.associateBy { it.id }
 
-            for (incoming in parsedProfiles) {
+            for (incoming in profiles) {
                 val inactiveProfile = incoming.toInactiveSshProfile()
                 val sameId = existingById[inactiveProfile.id]
                 val targetExists = inactiveProfile.target in usedTargets
@@ -1660,21 +1674,17 @@ object MythenArchiveCodec {
         // 3. Device-only Chat history.
         val chatsToAdd = mutableListOf<PortableChatThread>()
         if (BackupCategory.DEVICE_CHATS in effectiveCategories) {
-            val chatsArr = root["deviceChats"] as? JsonArray
-                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "missing_device_chats_category")
-            val parsedChats = parseChats(chatsArr, strippedFields)
-                ?: return RestorePreviewResult.Rejected(ArchiveError.CORRUPT_PAYLOAD, "invalid_device_chats_category")
 
             val existingById = existingStore.deviceChats.associateBy { it.conversationId }
             val usedChatIds = existingStore.deviceChats.map { it.conversationId }.toMutableSet()
 
-            for (incoming in parsedChats) {
+            for (incoming in chats) {
                 val existing = existingById[incoming.conversationId]
-                if (existing == null) {
+                if (existing == null && incoming.conversationId !in usedChatIds) {
                     usedChatIds.add(incoming.conversationId)
                     chatsToAdd.add(incoming)
                 } else {
-                    val identical = existing.title == incoming.title && existing.messages == incoming.messages
+                    val identical = existing != null && existing.title == incoming.title && existing.messages == incoming.messages
                     when (conflictPolicy) {
                         RestoreConflictPolicy.KEEP_EXISTING -> conflicts.add(
                             RestoreConflictItem(
@@ -1737,6 +1747,7 @@ object MythenArchiveCodec {
             val raw = (el as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: return null
             BackupCategory.entries.firstOrNull { it.name == raw } ?: return null
         }.distinct()
+        if (categories.size != catArr.size) return null
         val settingsCount = obj.int("settingsCount") ?: return null
         val sshProfilesCount = obj.int("sshProfilesCount") ?: return null
         val deviceChatsCount = obj.int("deviceChatsCount") ?: return null

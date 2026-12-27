@@ -523,6 +523,7 @@ class TerminalWorkspaceManager(
     private val maxLinesPerSession: Int = 1_500,
     private val maxQueuedBytesPerSession: Int = 16_384,
     private val scrollbackLinesPerSession: Int = VtEmulator.DEFAULT_SCROLLBACK_LINES,
+    private val captureFixtureJournal: Boolean = false,
 ) {
     init {
         require(maxBytesPerSession > 0) { "maxBytesPerSession must be positive" }
@@ -572,6 +573,8 @@ class TerminalWorkspaceManager(
             cols = initialSize.cols.coerceIn(MIN_TERMINAL_COLS, MAX_TERMINAL_COLS),
             rows = initialSize.rows.coerceIn(MIN_TERMINAL_ROWS, MAX_TERMINAL_ROWS),
         )
+        // Reusing a local locator never reauthorizes a previous attachment's pending input.
+        if (pendingPaste?.targetSessionId == identity.sessionId) pendingPaste = null
         sessions[identity.sessionId] = SessionRecord(
             identity = identity,
             lifetime = SessionLifetime.TEMPORARY,
@@ -593,9 +596,13 @@ class TerminalWorkspaceManager(
     }
 
     @Synchronized
+    fun isSelectedActive(sessionId: String): Boolean =
+        selectedSessionId == sessionId && sessions[sessionId]?.status == TerminalStatus.ACTIVE
+
+    @Synchronized
     fun markActive(sessionId: String): TerminalWorkspaceState {
         val record = sessions[sessionId]
-        if (record != null) {
+        if (record?.status == TerminalStatus.OPENING) {
             record.status = TerminalStatus.ACTIVE
             record.lastError = null
         }
@@ -744,7 +751,7 @@ class TerminalWorkspaceManager(
         }
         record.queuedInputBytes += bytes.size
         val id = entryId ?: "send-${++entrySeq}"
-        journal.add(TerminalJournalEntry(sessionId = sessionId, id = id, kind = "send", text = text))
+        if (captureFixtureJournal) journal.add(TerminalJournalEntry(sessionId = sessionId, id = id, kind = "send", text = text))
         return SendResult.Accepted(bytes)
     }
 
@@ -786,7 +793,7 @@ class TerminalWorkspaceManager(
             return SendResult.QueueFull
         }
         record.queuedInputBytes += bytes.size
-        journal.add(
+        if (captureFixtureJournal) journal.add(
             TerminalJournalEntry(
                 sessionId = record.identity.sessionId,
                 id = "key-${++entrySeq}",
@@ -839,7 +846,7 @@ class TerminalWorkspaceManager(
         }
         pendingPaste = null
         record.queuedInputBytes += bytes.size
-        journal.add(
+        if (captureFixtureJournal) journal.add(
             TerminalJournalEntry(
                 sessionId = callerSessionId,
                 id = "paste-${++entrySeq}",
@@ -886,6 +893,7 @@ class TerminalWorkspaceManager(
 
     @Synchronized
     fun disconnectSession(sessionId: String, ended: Boolean = false): TerminalWorkspaceState {
+        if (pendingPaste?.targetSessionId == sessionId) pendingPaste = null
         val record = sessions[sessionId]
         if (record != null) {
             record.status = if (ended) TerminalStatus.ENDED else TerminalStatus.DISCONNECTED
@@ -901,6 +909,7 @@ class TerminalWorkspaceManager(
                 record.status != TerminalStatus.ENDED &&
                 record.status != TerminalStatus.DISCONNECTED
             ) {
+                if (pendingPaste?.targetSessionId == record.identity.sessionId) pendingPaste = null
                 record.status = TerminalStatus.DISCONNECTED
                 affected.add(record.identity.sessionId)
             }

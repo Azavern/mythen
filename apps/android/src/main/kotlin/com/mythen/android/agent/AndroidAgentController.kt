@@ -146,19 +146,21 @@ class AndroidAgentController(
                 discoveryErrorByProfile[profileId] = "host_offline"
                 return@synchronized buildStateLocked()
             }
-            checkingToolsByProfile.getOrPut(profileId) { mutableSetOf() }.add(tool)
+            if (profileId in discoveryInProgressByProfile ||
+                !checkingToolsByProfile.getOrPut(profileId) { mutableSetOf() }.add(tool)
+            ) return
             discoveryErrorByProfile[profileId] = null
             buildStateLocked()
         }
         emitOnMain(loadingSnapshot)
-        if (connection == null || !connection.active) return
+        if (connection == null || tool !in loadingSnapshot.checkingTools) return
 
         Thread({
             val obs = runner.discoverCli(connection, tool)
-            if (isLocked()) return@Thread
             val updated = synchronized(stateLock) {
+                if ((profileGeneration[profileId] ?: 0) != gen) return@Thread
                 checkingToolsByProfile[profileId]?.remove(tool)
-                if ((profileGeneration[profileId] ?: 0) != gen) {
+                if (isLocked() || !connection.active || connectionProvider(profileId) !== connection) {
                     return@synchronized buildStateLocked()
                 }
                 applyObservationLocked(profileId, obs)
@@ -193,21 +195,21 @@ class AndroidAgentController(
                 discoveryErrorByProfile[profileId] = "host_offline"
                 return@synchronized buildStateLocked()
             }
-            if (!discoveryInProgressByProfile.add(profileId)) {
+            if (!checkingToolsByProfile[profileId].isNullOrEmpty() || !discoveryInProgressByProfile.add(profileId)) {
                 return
             }
             discoveryErrorByProfile[profileId] = null
             buildStateLocked()
         }
         emitOnMain(loadingSnapshot)
-        if (connection == null || !connection.active) return
+        if (connection == null || !loadingSnapshot.discoveryInProgress) return
 
         Thread({
             val report = runner.discoverAll(connection)
-            if (isLocked()) return@Thread
             val updated = synchronized(stateLock) {
+                if ((profileGeneration[profileId] ?: 0) != gen) return@Thread
                 discoveryInProgressByProfile.remove(profileId)
-                if ((profileGeneration[profileId] ?: 0) != gen) {
+                if (isLocked() || !connection.active || connectionProvider(profileId) !== connection) {
                     return@synchronized buildStateLocked()
                 }
                 if (report.errorReason != null) {
@@ -313,11 +315,12 @@ class AndroidAgentController(
      * Opens an honest live Terminal-only supervision record when no structured vendor daemon is
      * connected on the host (FR-016). Never fakes structured approval capabilities.
      */
-    fun openLiveTerminalOnlyRun(tool: CliTool, projectPath: String = DEFAULT_PROJECT_PATH): AgentRunSnapshot? {
+    fun openLiveTerminalOnlyRun(tool: CliTool, projectPath: String = "~"): AgentRunSnapshot? {
         if (isLocked()) return null
         val runSnapshot: AgentRunSnapshot
         val screenSnapshot = synchronized(stateLock) {
             val profileId = currentProfileId ?: return null
+            if (connectionProvider(profileId)?.active != true) return null
             val hostLabel = currentHostLabel ?: return null
             val account = currentAccount ?: return null
             val runId = "live-term-${++runSeq}"
@@ -328,7 +331,7 @@ class AndroidAgentController(
                 account = account,
                 projectPath = projectPath,
                 tool = tool,
-                hostEpoch = 1,
+                hostEpoch = (profileGeneration[profileId] ?: 0) + 1,
                 controllerGeneration = 1,
                 simulated = false,
             )
@@ -549,6 +552,15 @@ class AndroidAgentController(
 
     fun clearProfile(profileId: String) {
         if (isLocked()) return
+        invalidateProfile(profileId, removed = true)
+    }
+
+    // Disconnect invalidates route evidence even when the lock screen is already visible.
+    fun onProfileDisconnected(profileId: String) {
+        invalidateProfile(profileId, removed = false)
+    }
+
+    private fun invalidateProfile(profileId: String, removed: Boolean) {
         val snapshot = synchronized(stateLock) {
             cliGuide.clearProfile(profileId)
             val allRuns = supervision.snapshot().runs
@@ -565,10 +577,12 @@ class AndroidAgentController(
             discoveryErrorByProfile.remove(profileId)
             lastDiscoveryAtByProfile.remove(profileId)
             if (currentProfileId == profileId) {
-                currentProfileId = null
-                currentHostLabel = null
-                currentAccount = null
-                currentDestination = null
+                if (removed) {
+                    currentProfileId = null
+                    currentHostLabel = null
+                    currentAccount = null
+                    currentDestination = null
+                }
                 lastAutonomyFeedback = null
                 lastDecisionResult = null
                 lastInjectionIgnored = false

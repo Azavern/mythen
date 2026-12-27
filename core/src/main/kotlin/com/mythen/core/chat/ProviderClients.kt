@@ -106,6 +106,12 @@ object OriginValidator {
                 "Embedded credentials in URL authority are forbidden",
             )
         }
+        if (uri.rawQuery != null) {
+            return OriginCheckResult.Rejected(
+                OriginRejectionReason.EMBEDDED_CREDENTIALS,
+                "Use a credential reference instead of URL parameters",
+            )
+        }
         if (uri.rawFragment != null) {
             return OriginCheckResult.Rejected(
                 OriginRejectionReason.FRAGMENT_NOT_ALLOWED,
@@ -209,7 +215,9 @@ object OriginValidator {
 
         val prevCheck = validate(current.baseUrl, current.preset)
         val originChanged = when (prevCheck) {
-            is OriginCheckResult.Valid -> prevCheck.origin != validNext.origin || newPreset != current.preset
+            is OriginCheckResult.Valid -> prevCheck.origin != validNext.origin ||
+                prevCheck.uri.rawPath.orEmpty().trimEnd('/') != validNext.uri.rawPath.orEmpty().trimEnd('/') ||
+                newPreset != current.preset
             is OriginCheckResult.Rejected -> true
         }
 
@@ -359,6 +367,18 @@ object ProviderRequestBuilder {
             return RequestBuildResult.Rejected(
                 OriginRejectionReason.ORIGIN_CHANGED,
                 "Destination origin changed from approved origin",
+            )
+        }
+        val presetHost = when (route.credentialRefName) {
+            "OPENAI_API_KEY" -> "api.openai.com"
+            "ANTHROPIC_API_KEY" -> "api.anthropic.com"
+            "GEMINI_API_KEY", "GOOGLE_API_KEY" -> "generativelanguage.googleapis.com"
+            else -> null
+        }
+        if (presetHost != null && valid.origin != NormalizedOrigin("https", presetHost, 443)) {
+            return RequestBuildResult.Rejected(
+                OriginRejectionReason.ORIGIN_CHANGED,
+                "Choose a separate credential for this destination",
             )
         }
         if (route.requiresCredential && route.credentialRefName.isNullOrBlank()) {
@@ -657,11 +677,11 @@ if cred_header and cred_ref:
                     secret = (json.load(cf) or {}).get(cred_ref)
             except Exception:
                 secret = None
-    if not secret:
-        fail("missing_credential_ref", cred_ref)
+    if not isinstance(secret, str) or not secret or not secret.isprintable():
+        fail("missing_credential_ref")
     headers[cred_header] = (env.get("credential_header_prefix") or "") + secret
 req = urllib.request.Request(url=url, data=(env.get("body_json") or "").encode("utf-8"), headers=headers, method=env.get("method", "POST"))
-handlers = [NoRedirect()]
+handlers = [urllib.request.ProxyHandler({}), NoRedirect()]
 if scheme == "https":
     ctx = ssl.create_default_context()
     ctx.check_hostname = True
@@ -680,10 +700,9 @@ try:
 except urllib.error.HTTPError as he:
     if 300 <= he.code < 400:
         fail("redirect_rejected", "http_redirect_blocked", {"status": he.code})
-    raw = he.read(max_bytes) if he.fp else b""
-    out({"ok": True, "status": he.code, "final_url": url, "truncated": False, "body": raw.decode("utf-8", errors="replace")})
+    out({"ok": True, "status": he.code, "final_url": url, "truncated": False, "body": ""})
 except Exception as e:
-    fail("transport_error", str(e))
+    fail("transport_error")
 """.trim()
 
     val FIXED_VPS_HTTP_COMMAND: String = "python3 -c '$FIXED_HTTP_PYTHON_SCRIPT'"
@@ -740,7 +759,7 @@ object ProviderResponseParser {
         }
 
         if (response.httpStatus !in 200..299 && response.httpStatus != 0) {
-            val errDetail = extractSafeErrorMessage(response.body) ?: "http_${response.httpStatus}"
+            val errDetail = "http_${response.httpStatus}"
             return InferenceResult(
                 outcome = InferenceOutcome.ERROR,
                 text = "",
@@ -1682,6 +1701,7 @@ class ProviderTestCoordinator(
     private data class BoundPreview(
         val preview: InferencePreview,
         val routeId: String,
+        val baseUrl: String,
         val preset: ProviderPreset,
         val origin: NormalizedOrigin,
         val model: String,
@@ -1726,6 +1746,7 @@ class ProviderTestCoordinator(
         previews[id] = BoundPreview(
             preview = preview,
             routeId = route.id,
+            baseUrl = route.baseUrl,
             preset = route.preset,
             origin = valid.origin,
             model = route.model,
@@ -1736,19 +1757,19 @@ class ProviderTestCoordinator(
 
     @Synchronized
     fun cancelTestPreview(previewId: String): Boolean {
-        val entry = previews[previewId] ?: return false
+        val entry = previews.remove(previewId) ?: return false
         entry.cancelled = true
         return true
     }
 
-    @Synchronized
     fun executeApprovedTest(
         previewId: String,
         currentRoute: ModelRouteProfile,
         messages: List<ChatPromptMessage> = listOf(ChatPromptMessage(ChatRole.USER, "Reply with READY.")),
         transport: ProviderHttpTransport,
     ): TestExecutionOutcome {
-        val entry = previews[previewId]
+        // Claim once before I/O. Never hold the preview monitor while waiting on SSH.
+        val entry = synchronized(this) { previews.remove(previewId) }
             ?: return TestExecutionOutcome.Blocked("preview_not_found", currentRoute)
         if (entry.cancelled) {
             return TestExecutionOutcome.Blocked("preview_cancelled", currentRoute)
@@ -1769,6 +1790,7 @@ class ProviderTestCoordinator(
         }
         val valid = originCheck as OriginCheckResult.Valid
         if (currentRoute.id != entry.routeId ||
+            currentRoute.baseUrl != entry.baseUrl ||
             currentRoute.preset != entry.preset ||
             valid.origin != entry.origin ||
             currentRoute.model != entry.model ||

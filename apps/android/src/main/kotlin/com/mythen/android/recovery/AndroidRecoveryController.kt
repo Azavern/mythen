@@ -104,6 +104,7 @@ data class RecoveryUiState(
 class AndroidRecoveryController(
     private val isLocked: () -> Boolean,
     private val onStateChanged: (RecoveryUiState) -> Unit,
+    private val policyPreferences: android.content.SharedPreferences,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val deleteExecutorProvider: (storeId: String) -> CleanupDeleteExecutor? = { null },
 ) {
@@ -113,7 +114,37 @@ class AndroidRecoveryController(
     private val stateLock = Any()
 
     private val policiesByStore = mutableMapOf<String, RetentionPolicy>()
-    private var lastLoadedArchiveBytes: ByteArray? = null
+    @Volatile private var operation = 0L
+    @Volatile private var unavailable = false
+    private var previewStore: BackupDeviceStore? = null
+
+    // Store numeric limits only. No trust, credentials or automatic cleanup permission survives restart.
+    private fun policyKey(id: String) = java.util.UUID.nameUUIDFromBytes(id.toByteArray()).toString()
+
+    private fun loadPolicy(id: String): RetentionPolicy = policiesByStore.getOrPut(id) {
+        val key = policyKey(id)
+        RetentionPolicy(
+            storeId = id,
+            maxAgeDays = policyPreferences.getInt("age.$key", 0).takeIf { it > 0 },
+            maxTotalBytes = policyPreferences.getLong("bytes.$key", 0).takeIf { it > 0 },
+        )
+    }
+
+    private fun savePolicy(policy: RetentionPolicy): Boolean {
+        val key = policyKey(policy.storeId)
+        return policyPreferences.edit().putInt("age.$key", policy.maxAgeDays ?: 0)
+            .putLong("bytes.$key", policy.maxTotalBytes ?: 0L).commit()
+    }
+
+    fun portableLimits(stores: List<String>): List<RetentionPolicy> = synchronized(stateLock) {
+        stores.map { loadPolicy(it).copy(autoCleanupEnabled = false) }
+    }
+
+    fun invalidateUnavailableStore() {
+        unavailable = true
+        clearSensitiveDrafts()
+        publishError(ArchiveError.WRITE_FAILED, "device_store_unavailable", partial = false)
+    }
 
     @Volatile
     private var latestState: RecoveryUiState = RecoveryUiState()
@@ -137,9 +168,8 @@ class AndroidRecoveryController(
             } else {
                 normalizedStores.first()
             }
-            val policy = policiesByStore.getOrPut(activeStoreId) {
-                RetentionPolicy(storeId = activeStoreId)
-            }
+            unavailable = false
+            val policy = loadPolicy(activeStoreId)
             val grant = retentionManager.activeAutoGrant(principal, workspace, activeStoreId)
             latestState.copy(
                 principal = principal,
@@ -149,8 +179,9 @@ class AndroidRecoveryController(
                 policy = policy,
                 ageLimitEnabled = policy.maxAgeDays != null,
                 sizeLimitEnabled = policy.maxTotalBytes != null,
-                ageDaysInput = policy.maxAgeDays?.toString() ?: latestState.ageDaysInput,
-                sizeMbInput = policy.maxTotalBytes?.let { (it / BYTES_PER_MB).toString() } ?: latestState.sizeMbInput,
+                ageDaysInput = policy.maxAgeDays?.toString().orEmpty(),
+                sizeMbInput = policy.maxTotalBytes?.let { (it / BYTES_PER_MB).toString() }.orEmpty(),
+                multiClientActivityVerified = activeStoreId == "device-store",
                 autoGrantActive = grant != null && grant.active,
                 currentStore = store,
                 candidates = candidates,
@@ -165,10 +196,11 @@ class AndroidRecoveryController(
         if (isLocked()) return
         val snapshot = synchronized(stateLock) {
             if (storeId !in latestState.availableStores) return
-            val policy = policiesByStore.getOrPut(storeId) { RetentionPolicy(storeId = storeId) }
+            val policy = loadPolicy(storeId)
             val grant = retentionManager.activeAutoGrant(latestState.principal, latestState.workspace, storeId)
             latestState.copy(
                 selectedStoreId = storeId,
+                multiClientActivityVerified = storeId == "device-store",
                 policy = policy,
                 ageLimitEnabled = policy.maxAgeDays != null,
                 sizeLimitEnabled = policy.maxTotalBytes != null,
@@ -200,7 +232,8 @@ class AndroidRecoveryController(
         val snapshot = synchronized(stateLock) {
             latestState.copy(
                 ageLimitEnabled = enabled,
-                ageDaysInput = daysText.filter { it.isDigit() }.take(5),
+                ageDaysInput = daysText,
+                cleanupPreview = null,
                 retentionErrorKey = null,
             )
         }
@@ -212,7 +245,8 @@ class AndroidRecoveryController(
         val snapshot = synchronized(stateLock) {
             latestState.copy(
                 sizeLimitEnabled = enabled,
-                sizeMbInput = mbText.filter { it.isDigit() }.take(9),
+                sizeMbInput = mbText,
+                cleanupPreview = null,
                 retentionErrorKey = null,
             )
         }
@@ -256,6 +290,7 @@ class AndroidRecoveryController(
                 autoCleanupEnabled = false,
                 policyRevision = current.policyRevision + 1,
             )
+            if (!savePolicy(next)) return@synchronized latestState.copy(retentionErrorKey = "limit_write_failed")
             policiesByStore[next.storeId] = next
             retentionManager.revokeAutoCleanup(latestState.principal, latestState.workspace, next.storeId)
             applied = true
@@ -340,6 +375,58 @@ class AndroidRecoveryController(
         publish(snapshot)
     }
 
+    /**
+     * FR-041: Execute one eligible cleanup batch under an active automatic consent grant
+     * with no extra batch confirmation dialog. Still enforces lock, scope, freshness,
+     * multi-client safety, and live per-item revocation checks.
+     */
+    fun runAutomaticCleanup(
+        executor: CleanupDeleteExecutor? = null,
+    ): CleanupCommitResult? {
+        if (isLocked()) return null
+        val tokenId: String
+        synchronized(stateLock) {
+            if (unavailable) return null
+            val grant = retentionManager.activeAutoGrant(
+                latestState.principal,
+                latestState.workspace,
+                latestState.selectedStoreId,
+            )
+            if (grant == null || !grant.active || !latestState.policy.autoCleanupEnabled) {
+                val revoked = latestState.copy(
+                    autoGrantActive = false,
+                    cleanupPreview = null,
+                    retentionErrorKey = CleanupCommitStatus.REJECTED_REVOKED.name,
+                    retentionStatusKey = "cleanup_rejected",
+                )
+                publish(revoked)
+                return null
+            }
+            val scope = CleanupScope(
+                principal = latestState.principal,
+                workspace = latestState.workspace,
+                storeId = latestState.selectedStoreId,
+                hostConnected = latestState.hostConnected,
+                multiClientActivityVerified = latestState.multiClientActivityVerified,
+            )
+            val token = retentionManager.previewCleanup(
+                policy = latestState.policy,
+                scope = scope,
+                candidates = latestState.candidates,
+            )
+            tokenId = token.tokenId
+            latestState = latestState.copy(
+                cleanupPreview = token,
+                retentionErrorKey = null,
+            )
+        }
+        return commitCleanupBatch(
+            userConfirmedBatch = false,
+            expectedTokenId = tokenId,
+            executor = executor,
+        )
+    }
+
     fun cancelCleanupPreview() {
         if (isLocked()) return
         val snapshot = synchronized(stateLock) {
@@ -354,6 +441,7 @@ class AndroidRecoveryController(
 
     fun commitCleanupBatch(
         userConfirmedBatch: Boolean,
+        expectedTokenId: String?,
         executor: CleanupDeleteExecutor? = null,
     ): CleanupCommitResult? {
         if (isLocked()) return null
@@ -363,6 +451,7 @@ class AndroidRecoveryController(
         val candidates: List<RetentionCandidate>
         synchronized(stateLock) {
             token = latestState.cleanupPreview ?: return null
+            if (token.tokenId != expectedTokenId || unavailable) return null
             policy = latestState.policy
             scope = CleanupScope(
                 principal = latestState.principal,
@@ -382,12 +471,32 @@ class AndroidRecoveryController(
             currentCandidates = candidates,
             userConfirmedBatch = userConfirmedBatch,
             executor = effectiveExecutor,
+            liveStateProvider = {
+                val live = latestState
+                com.mythen.core.recovery.CleanupLiveState(
+                    live.policy,
+                    CleanupScope(
+                        principal = live.principal,
+                        workspace = live.workspace,
+                        storeId = live.selectedStoreId,
+                        hostConnected = live.hostConnected && !isLocked() && !unavailable &&
+                            live.cleanupPreview?.tokenId == token.tokenId,
+                        multiClientActivityVerified = live.multiClientActivityVerified,
+                    ),
+                    live.candidates,
+                )
+            },
         )
 
         val snapshot = synchronized(stateLock) {
             val confirmedSet = result.confirmedIds.toSet()
-            val remainingCandidates = latestState.candidates.filterNot { it.conversationId in confirmedSet }
-            val remainingChats = latestState.currentStore.deviceChats.filterNot { it.conversationId in confirmedSet }
+            if (latestState.cleanupPreview?.tokenId != token.tokenId) return result
+            val remainingCandidates = latestState.candidates.filterNot {
+                it.storeId == token.storeId && it.conversationId in confirmedSet
+            }
+            val remainingChats = latestState.currentStore.deviceChats.filterNot {
+                token.storeId == "device-store" && it.conversationId in confirmedSet
+            }
             val grant = retentionManager.activeAutoGrant(
                 latestState.principal,
                 latestState.workspace,
@@ -438,7 +547,7 @@ class AndroidRecoveryController(
         val snapshot = synchronized(stateLock) {
             latestState.copy(conflictPolicy = policy)
         }
-        val cachedBytes = synchronized(stateLock) { lastLoadedArchiveBytes }
+        val cachedBytes = synchronized(stateLock) { previewStore }
         publish(snapshot)
         if (cachedBytes != null) {
             // Rebuilding preview requires fresh unlock passphrase from user; clear stale preview.
@@ -466,8 +575,9 @@ class AndroidRecoveryController(
         uri: Uri,
         passphrase: CharArray,
     ) {
-        if (isLocked()) {
+        if (isLocked() || unavailable || latestState.busy) {
             passphrase.fill('\u0000')
+            if (unavailable) publishError(ArchiveError.WRITE_FAILED, "device_store_unavailable", partial = false)
             return
         }
         val passCopy = passphrase.copyOf()
@@ -480,7 +590,7 @@ class AndroidRecoveryController(
                 chats = latestState.exportChats,
             )
         }
-        markBusy("export_in_progress")
+        val ticket = markBusy("export_in_progress")
         cryptoExecutor.execute {
             try {
                 if (isLocked()) {
@@ -497,7 +607,9 @@ class AndroidRecoveryController(
                         publishError(result.error, result.messageKey, partial = result.partialFileMayExist)
                     }
                     is ArchiveExportResult.Success -> {
+                        if (isLocked() || ticket != operation || unavailable) return@execute
                         val written = writeArchiveToUri(contentResolver, uri, result.bytes)
+                        if (ticket != operation) return@execute
                         if (written) {
                             val next = synchronized(stateLock) {
                                 latestState.copy(
@@ -526,8 +638,9 @@ class AndroidRecoveryController(
         uri: Uri,
         passphrase: CharArray,
     ) {
-        if (isLocked()) {
+        if (isLocked() || unavailable || latestState.busy) {
             passphrase.fill('\u0000')
+            if (unavailable) publishError(ArchiveError.WRITE_FAILED, "device_store_unavailable", partial = false)
             return
         }
         val passCopy = passphrase.copyOf()
@@ -538,7 +651,7 @@ class AndroidRecoveryController(
             storeSnapshot = latestState.currentStore
             conflictPolicy = latestState.conflictPolicy
         }
-        markBusy("restore_validating")
+        val ticket = markBusy("restore_validating")
         cryptoExecutor.execute {
             try {
                 if (isLocked()) {
@@ -557,14 +670,16 @@ class AndroidRecoveryController(
                             existingStore = storeSnapshot,
                             conflictPolicy = conflictPolicy,
                         )
+                        if (isLocked() || ticket != operation || unavailable) return@execute
                         when (previewResult) {
                             is RestorePreviewResult.Rejected -> {
-                                synchronized(stateLock) { lastLoadedArchiveBytes = null }
+                                synchronized(stateLock) { previewStore = null }
                                 publishError(previewResult.error, previewResult.messageKey, partial = false)
                             }
                             is RestorePreviewResult.Ready -> {
                                 val next = synchronized(stateLock) {
-                                    lastLoadedArchiveBytes = readResult.bytes
+                                    if (ticket != operation || isLocked()) return@execute
+                                    previewStore = storeSnapshot
                                     latestState.copy(
                                         busy = false,
                                         restorePreview = previewResult.preview,
@@ -575,7 +690,9 @@ class AndroidRecoveryController(
                                         lastRestoreResult = null,
                                     )
                                 }
-                                publish(next)
+                                synchronized(stateLock) {
+                                    if (ticket == operation && !isLocked()) publish(next)
+                                }
                             }
                         }
                     }
@@ -586,12 +703,18 @@ class AndroidRecoveryController(
         }
     }
 
-    fun commitRestore(userConfirmed: Boolean): RestoreCommitResult? {
+    fun commitRestore(userConfirmed: Boolean, persist: (RestoreCommitResult.Committed) -> Boolean): RestoreCommitResult? {
         if (isLocked()) return null
         val snapshot: RecoveryUiState
         val outcome: RestoreCommitResult
         synchronized(stateLock) {
             val preview = latestState.restorePreview ?: return null
+            if (unavailable || latestState.busy || previewStore != latestState.currentStore ||
+                preview.conflictPolicy != latestState.conflictPolicy
+            ) {
+                cancelRestore()
+                return null
+            }
             val filteredPreview = preview.copy(
                 requestedCategories = latestState.restoreRequestedCategories,
                 settingsToApply = if (BackupCategory.SETTINGS in latestState.restoreRequestedCategories) {
@@ -616,17 +739,35 @@ class AndroidRecoveryController(
                 preview = filteredPreview,
                 userConfirmed = confirmed,
             )
+            if (outcome is RestoreCommitResult.Committed) {
+                val applied = runCatching {
+                    if (isLocked() || !persist(outcome)) return@runCatching false
+                    if (outcome.appliedSettings) {
+                        outcome.store.settings?.retentionLimits?.firstOrNull { it.storeId == "device-store" }?.let {
+                            val policy = it.copy(autoCleanupEnabled = false, policyRevision = 1)
+                            if (!savePolicy(policy)) return@runCatching false
+                            policiesByStore[policy.storeId] = policy
+                        }
+                    }
+                    true
+                }.getOrDefault(false)
+                if (!applied) {
+                    clearSensitiveDrafts()
+                    publishError(ArchiveError.WRITE_FAILED, "restore_write_failed", partial = false)
+                    return RestoreCommitResult.Unchanged(latestState.currentStore, "restore_write_failed")
+                }
+            }
             val nextStore = when (outcome) {
                 is RestoreCommitResult.Committed -> {
                     // Restoring never re-enables automatic cleanup; revoke existing grants cleanly.
                     retentionManager.invalidateAfterRestore()
-                    val resetPolicy = latestState.policy.withAutoCleanup(false)
+                    val resetPolicy = loadPolicy(latestState.selectedStoreId).withAutoCleanup(false)
                     policiesByStore[resetPolicy.storeId] = resetPolicy
                     outcome.store
                 }
                 is RestoreCommitResult.Unchanged -> outcome.store
             }
-            lastLoadedArchiveBytes = null
+            previewStore = null
             snapshot = latestState.copy(
                 currentStore = nextStore,
                 policy = policiesByStore[latestState.selectedStoreId] ?: latestState.policy,
@@ -648,8 +789,10 @@ class AndroidRecoveryController(
     fun cancelRestore() {
         if (isLocked()) return
         val snapshot = synchronized(stateLock) {
-            lastLoadedArchiveBytes = null
+            previewStore = null
+            operation++
             latestState.copy(
+                busy = false,
                 restorePreview = null,
                 restoreRequestedCategories = emptySet(),
                 backupErrorKey = null,
@@ -660,9 +803,16 @@ class AndroidRecoveryController(
     }
 
     fun clearSensitiveDrafts() {
-        synchronized(stateLock) {
-            lastLoadedArchiveBytes = null
+        val snapshot = synchronized(stateLock) {
+            previewStore = null
+            operation++
+            latestState.cleanupPreview?.let { retentionManager.cancelPreview(it.tokenId) }
+            latestState.copy(
+                busy = false, restorePreview = null, restoreRequestedCategories = emptySet(),
+                cleanupPreview = null, lastRestoreResult = null, backupStatusKey = null,
+            )
         }
+        publish(snapshot)
     }
 
     fun shutdown() {
@@ -673,10 +823,14 @@ class AndroidRecoveryController(
     private fun unavailableStoreExecutor(): CleanupDeleteExecutor =
         CleanupDeleteExecutor { _, _, _, _, _ -> DeletionOutcome.UNKNOWN_INTERRUPTED }
 
-    private fun markBusy(statusKey: String) {
+    private fun markBusy(statusKey: String): Long {
+        val ticket: Long
         val next = synchronized(stateLock) {
+            ticket = ++operation
+            previewStore = null
             latestState.copy(
-                busy = true,
+                busy = true, restorePreview = null, restoreRequestedCategories = emptySet(),
+                lastRestoreResult = null, lastExportManifest = null,
                 backupErrorKey = null,
                 lastArchiveError = null,
                 partialFileMayExist = false,
@@ -684,6 +838,7 @@ class AndroidRecoveryController(
             )
         }
         publish(next)
+        return ticket
     }
 
     private fun publishError(error: ArchiveError, key: String, partial: Boolean) {

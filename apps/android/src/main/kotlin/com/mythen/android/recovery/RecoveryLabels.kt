@@ -3,6 +3,7 @@ package com.mythen.android.recovery
 import com.mythen.core.recovery.ArchiveError
 import com.mythen.core.recovery.BackupCategory
 import com.mythen.core.recovery.CleanupCommitStatus
+import com.mythen.core.recovery.CleanupRejectionReason
 import com.mythen.core.recovery.RestoreConflictPolicy
 
 internal class RecoveryLabels(private val id: Boolean) {
@@ -37,6 +38,7 @@ internal class RecoveryLabels(private val id: Boolean) {
         "Pembersihan otomatis hanya berlaku untuk penyimpanan dan batas ini. Mematikan atau mengubah batas langsung menghentikan penghapusan otomatis berikutnya.",
     )
     val revokeAutoNow = t("Revoke automatic cleanup", "Cabut pembersihan otomatis")
+    val runAutoCleanupNow = t("Run automatic cleanup now", "Jalankan pembersihan otomatis sekarang")
     val previewCleanup = t("Preview cleanup", "Pratinjau pembersihan")
     val confirmDeleteBatch = t("Delete selected chats", "Hapus chat terpilih")
     val previewTitle = t("Cleanup preview", "Pratinjau pembersihan")
@@ -50,6 +52,26 @@ internal class RecoveryLabels(private val id: Boolean) {
     val retainedLabel = t("Retained", "Dipertahankan")
     val unknownLabel = t("Unknown", "Tidak diketahui")
     val lastResultHeading = t("Last cleanup result", "Hasil pembersihan terakhir")
+
+    fun rejectionReasonText(reason: CleanupRejectionReason): String = when (reason) {
+        CleanupRejectionReason.INVALID_POLICY -> t("History limit rule is invalid.", "Aturan batas riwayat tidak valid.")
+        CleanupRejectionReason.UNRELIABLE_TIMESTAMP -> t("Timestamps are unreliable. Cleanup paused.", "Waktu pesan tidak dapat diandalkan. Pembersihan dijeda.")
+        CleanupRejectionReason.UNRELIABLE_SIZE -> t("Sizes are unreliable. Cleanup paused.", "Ukuran data tidak dapat diandalkan. Pembersihan dijeda.")
+        CleanupRejectionReason.ACTIVE_THREAD -> t("Active chats stay protected.", "Obrolan aktif tetap dilindungi.")
+        CleanupRejectionReason.WRONG_PRINCIPAL -> t("Account does not match the preview.", "Akun tidak sesuai dengan pratinjau.")
+        CleanupRejectionReason.WRONG_WORKSPACE -> t("Workspace does not match the preview.", "Ruang kerja tidak sesuai dengan pratinjau.")
+        CleanupRejectionReason.WRONG_STORE -> t("Store does not match the preview.", "Penyimpanan tidak sesuai dengan pratinjau.")
+        CleanupRejectionReason.TEMPORARY_EXCLUDED -> t("Temporary chats are excluded from cleanup.", "Chat sementara dikecualikan dari pembersihan.")
+        CleanupRejectionReason.AUDIT_EXCLUDED -> t("Audit logs are excluded from cleanup.", "Catatan audit dikecualikan dari pembersihan.")
+        CleanupRejectionReason.SHARED_EXCLUDED -> t("Shared chats are excluded from cleanup.", "Chat bersama dikecualikan dari pembersihan.")
+        CleanupRejectionReason.CHANGED_BATCH -> t("Chat list changed since preview. Refresh preview.", "Daftar chat berubah sejak pratinjau. Muat ulang pratinjau.")
+        CleanupRejectionReason.EXPIRED_TOKEN -> t("Preview expired. Create a new preview.", "Pratinjau kedaluwarsa. Buat pratinjau baru.")
+        CleanupRejectionReason.CANCELLED_OR_USED_TOKEN -> t("Preview was cancelled or already used.", "Pratinjau dibatalkan atau sudah dipakai.")
+        CleanupRejectionReason.DISCONNECTED -> t("Store is offline. Reconnect first.", "Penyimpanan sedang offline. Sambungkan ulang dulu.")
+        CleanupRejectionReason.CONSENT_REVOKED -> t("Cleanup permission is not active.", "Izin pembersihan tidak aktif.")
+        CleanupRejectionReason.POLICY_REVISION_CHANGED -> t("Limits changed since preview. Create a new preview.", "Batas berubah sejak pratinjau. Buat pratinjau baru.")
+        CleanupRejectionReason.MULTI_CLIENT_UNCHECKED -> t("Cannot verify other clients' activity. Automatic cleanup paused.", "Aktivitas klien lain belum dapat dipastikan. Pembersihan otomatis dijeda.")
+    }
 
     fun cleanupStatusText(status: CleanupCommitStatus): String = when (status) {
         CleanupCommitStatus.NO_ELIGIBLE -> t("Nothing to remove.", "Tidak ada yang dihapus.")
@@ -211,8 +233,8 @@ internal class RecoveryLabels(private val id: Boolean) {
             "Isi cadangan gagal divalidasi. Data Anda tidak berubah.",
         )
         ArchiveError.WRITE_FAILED -> t(
-            "Could not finish writing the encrypted backup.",
-            "Gagal menyelesaikan penulisan cadangan terenkripsi.",
+            "Storage operation incomplete. Check the file and imported categories before retrying. Some items may already be saved.",
+            "Penyimpanan belum selesai. Periksa berkas dan kategori impor sebelum mencoba lagi. Sebagian data mungkin sudah tersimpan.",
         )
         ArchiveError.CANCELLED,
         ArchiveError.INTERRUPTED,
@@ -223,6 +245,7 @@ internal class RecoveryLabels(private val id: Boolean) {
     }
 
     fun retentionErrorText(key: String): String = when (key) {
+        "limit_write_failed" -> t("Could not save limits.", "Batas tidak dapat disimpan.")
         "max_age_days_must_be_positive", "invalid_age_limit" -> t(
             "Enter a positive whole number of days.",
             "Masukkan jumlah hari bulat positif.",
@@ -235,7 +258,34 @@ internal class RecoveryLabels(private val id: Boolean) {
             "Enable and save at least one limit before turning on automatic cleanup.",
             "Aktifkan dan simpan minimal satu batas sebelum menyalakan pembersihan otomatis.",
         )
+        "REJECTED_REVOKED" -> t(
+            "Automatic cleanup is off. Preview and confirm cleanup manually.",
+            "Pembersihan otomatis mati. Pratinjau dan konfirmasi pembersihan secara manual.",
+        )
         else -> t("Retention check failed: $key", "Pemeriksaan batas gagal: $key")
+    }
+
+    fun exclusionLabel(key: String): String = when (key) {
+        "credentials", "passwords", "ssh_passwords" -> t("passwords", "kata sandi")
+        "private_keys" -> t("private keys", "kunci privat")
+        "passphrases" -> t("passphrases", "passphrase")
+        "saved_key_uris", "saved_key_refs" -> t("saved key locations", "lokasi kunci tersimpan")
+        "host_pins" -> t("host pins", "pin host")
+        "bot_tokens" -> t("bot tokens", "token bot")
+        "session_handles" -> t("session handles", "handle sesi")
+        "automation_grants", "auto_cleanup_grants" -> t("automation grants", "izin otomatisasi")
+        "lock_bypass" -> t("lock bypass", "pintasan kunci")
+        "pending_approvals" -> t("pending approvals", "persetujuan tertunda")
+        "vps_chats" -> t("VPS chats", "chat VPS")
+        "temporary_chats" -> t("temporary chats", "chat sementara")
+        else -> key.replace('_', ' ')
+    }
+
+    fun conflictResolutionLabel(resolution: String): String = when (resolution) {
+        "KEEP_EXISTING" -> conflictPolicyTitle(RestoreConflictPolicy.KEEP_EXISTING)
+        "SKIP_IDENTICAL" -> conflictPolicyTitle(RestoreConflictPolicy.SKIP_IDENTICAL)
+        "IMPORT_COPY" -> conflictPolicyTitle(RestoreConflictPolicy.IMPORT_COPY)
+        else -> resolution.replace('_', ' ').lowercase()
     }
 
     fun formatMb(bytes: Long): String {

@@ -889,13 +889,7 @@ class AndroidTerminalController(
             emitImmediate(manager.removeSession(sessionId))
         }
         emitContinuityImmediate()
-        runCleanupOffMain {
-            if (meta?.lifetimeMode == ProcessLifetimeMode.PERSISTENT && meta.tmuxSessionName != null) {
-                val conn = connectionProvider(meta.profileId)
-                tmuxManager.disconnectSession(conn, meta.tmuxSessionName)
-            }
-            releaseSessionResources(sessionId)
-        }
+        releaseSessionResourcesOffMain(sessionId)
     }
 
     override fun endRemoteSession(sessionId: String, removeCard: Boolean) {
@@ -922,7 +916,7 @@ class AndroidTerminalController(
             return
         }
         synchronized(continuityLock) {
-            busyRecordIds.add(sessionId)
+            if (!busyRecordIds.add(sessionId)) return
         }
         emitContinuityImmediate()
 
@@ -942,6 +936,7 @@ class AndroidTerminalController(
                     }
                     return@Thread
                 }
+                if (destroyed.get() || isLocked() || !isSessionWritable(sessionId)) return@Thread
                 when (tmuxManager.endSession(connection, meta.tmuxBinding)) {
                     is TmuxEndResult.ConfirmedStopped,
                     TmuxEndResult.AlreadyEnded,
@@ -1012,6 +1007,10 @@ class AndroidTerminalController(
         synchronized(continuityLock) {
             val current = sessionMeta[sessionId] ?: return
             if (current.controllerRole != ControllerRole.WRITER) return
+            if (sessionSnap.queuedInputBytes != 0 || sessionSnap.pendingAlertId != null ||
+                manager.snapshot().pendingPaste?.targetSessionId == sessionId ||
+                sessionId in busyRecordIds
+            ) return
             sessionMeta[sessionId] = current.copy(controllerRole = ControllerRole.RELINQUISHED)
             activeNotice = ContinuityBannerNotice(
                 kind = ContinuityNoticeKind.CONTROLLER_RELEASED,
@@ -1043,9 +1042,14 @@ class AndroidTerminalController(
             val conn = connectionProvider(meta.profileId)
             if (conn == null || !conn.active || isLocked()) return@Thread
             val check = tmuxManager.verifyForReattach(conn, binding)
-            if (check is TmuxReattachCheck.Verified && check.attachedClients <= 1) {
+            if (check is TmuxReattachCheck.Verified && check.attachedClients == 1 &&
+                sessionSnap.status == TerminalStatus.ACTIVE && meta.controllerRole == ControllerRole.RELINQUISHED
+            ) {
                 synchronized(continuityLock) {
-                    val latestMeta = sessionMeta[sessionId] ?: return@synchronized
+                    val latestMeta = sessionMeta[sessionId] ?: return@Thread
+                    if (destroyed.get() || isLocked() || latestMeta !== meta ||
+                        sessionId in busyRecordIds || channels[sessionId]?.active != true
+                    ) return@Thread
                     sessionMeta[sessionId] = latestMeta.copy(controllerRole = ControllerRole.WRITER)
                     persistedRecords[sessionId]?.let { rec ->
                         persistedRecords[sessionId] = rec.copy(
@@ -1061,11 +1065,6 @@ class AndroidTerminalController(
                         hostLabel = sessionSnap.identity.hostLabel,
                         taskLabel = sessionSnap.identity.taskLabel,
                     )
-                }
-                if (profile != null && sessionSnap.status == TerminalStatus.ACTIVE) {
-                    // Re-open PTY without `-r` so the server-side tmux client also gains write permission.
-                    detachPersistentSession(sessionId, removeCard = false)
-                    reattachSurvivingSession(profile, sessionId)
                 }
             } else {
                 synchronized(continuityLock) {
@@ -1103,12 +1102,15 @@ class AndroidTerminalController(
     }
 
     fun updateDraft(sessionId: String, draft: String) {
-        if (destroyed.get()) return
+        if (!canAcceptInput(sessionId)) return
         emitImmediate(manager.updateDraft(sessionId, draft))
     }
 
+    private fun canAcceptInput(sessionId: String): Boolean =
+        !destroyed.get() && !isLocked() && manager.isSelectedActive(sessionId) && isSessionWritable(sessionId)
+
     fun sendDraft(sessionId: String, appendNewline: Boolean = true): Boolean {
-        if (destroyed.get() || isLocked() || !isSessionWritable(sessionId)) return false
+        if (!canAcceptInput(sessionId)) return false
         val session = manager.snapshot().sessions.find { it.identity.sessionId == sessionId }
             ?: return false
         val payload = if (appendNewline) "${session.draft}\r" else session.draft
@@ -1123,7 +1125,7 @@ class AndroidTerminalController(
     }
 
     fun sendSpecialKey(sessionId: String, key: SpecialKey): Boolean {
-        if (destroyed.get() || isLocked() || !isSessionWritable(sessionId)) return false
+        if (!canAcceptInput(sessionId)) return false
         val result = manager.sendSpecialKey(sessionId, key)
         if (result !is SendResult.Accepted) {
             emitImmediate(manager.snapshot())
@@ -1135,7 +1137,7 @@ class AndroidTerminalController(
     }
 
     override fun sendVtKey(sessionId: String, key: VtKey, modifiers: VtModifiers): Boolean {
-        if (destroyed.get() || isLocked() || !isSessionWritable(sessionId)) return false
+        if (!canAcceptInput(sessionId)) return false
         val result = manager.sendVtKey(sessionId, key, modifiers)
         if (result !is SendResult.Accepted) {
             emitImmediate(manager.snapshot())
@@ -1147,7 +1149,7 @@ class AndroidTerminalController(
     }
 
     override fun sendModifiedChar(sessionId: String, codePoint: Int, modifiers: VtModifiers): Boolean {
-        if (destroyed.get() || isLocked() || !isSessionWritable(sessionId)) return false
+        if (!canAcceptInput(sessionId)) return false
         val result = manager.sendModifiedChar(sessionId, codePoint, modifiers)
         if (result !is SendResult.Accepted) {
             emitImmediate(manager.snapshot())
@@ -1159,7 +1161,7 @@ class AndroidTerminalController(
     }
 
     fun sendCtrlChar(sessionId: String, ch: Char): Boolean {
-        if (destroyed.get() || isLocked() || !isSessionWritable(sessionId)) return false
+        if (!canAcceptInput(sessionId)) return false
         val encoded = encodeCtrlChar(ch) ?: return false
         val text = String(encoded, Charsets.US_ASCII)
         val result = manager.queueAndSendInput(sessionId, text, entryId = null)
@@ -1173,7 +1175,7 @@ class AndroidTerminalController(
     }
 
     fun requestPasteFromClipboard(sessionId: String) {
-        if (destroyed.get() || isLocked() || !isSessionWritable(sessionId)) return
+        if (!canAcceptInput(sessionId)) return
         val text = readClipboardPlainText()
         if (text.isNullOrEmpty()) {
             onClipboardEmpty()
@@ -1183,12 +1185,12 @@ class AndroidTerminalController(
     }
 
     fun requestPastePreview(sessionId: String, text: String) {
-        if (destroyed.get() || isLocked() || !isSessionWritable(sessionId)) return
+        if (!canAcceptInput(sessionId)) return
         emitImmediate(manager.requestPastePreview(sessionId, text))
     }
 
     fun confirmPaste(callerSessionId: String): Boolean {
-        if (destroyed.get() || isLocked() || !isSessionWritable(callerSessionId)) return false
+        if (!canAcceptInput(callerSessionId)) return false
         val result = manager.confirmPaste(callerSessionId)
         emitImmediate(manager.snapshot())
         if (result !is SendResult.Accepted) {
@@ -1207,7 +1209,7 @@ class AndroidTerminalController(
         if (destroyed.get()) return
         val cleared = manager.clearBuffer(sessionId)
         emitImmediate(cleared)
-        if (isLocked() || !isSessionWritable(sessionId)) return
+        if (!canAcceptInput(sessionId)) return
         val session = cleared.sessions.find { it.identity.sessionId == sessionId } ?: return
         if (session.status != TerminalStatus.ACTIVE) return
         val result = manager.sendSpecialKey(sessionId, SpecialKey.CTRL_L)
@@ -1218,7 +1220,7 @@ class AndroidTerminalController(
     }
 
     fun resizeSession(sessionId: String, cols: Int, rows: Int) {
-        if (destroyed.get() || isLocked()) return
+        if (destroyed.get() || isLocked() || !manager.isSelectedActive(sessionId)) return
         val nextSize = manager.queueResize(sessionId, cols, rows) ?: return
         emitImmediate(manager.snapshot())
         if (!isSessionWritable(sessionId)) return
@@ -1227,7 +1229,9 @@ class AndroidTerminalController(
         if (writer.isShutdown) return
         try {
             writer.execute {
-                if (destroyed.get() || isLocked() || !channel.active) return@execute
+                if (destroyed.get() || isLocked() || !channel.active ||
+                    channels[sessionId] !== channel || !isSessionWritable(sessionId)
+                ) return@execute
                 try {
                     channel.resize(nextSize.cols, nextSize.rows)
                 } catch (_: Exception) {
@@ -1240,26 +1244,14 @@ class AndroidTerminalController(
     }
 
     /**
-     * Detaches the phone view from [sessionId] (FR-047). For persistent tmux sessions this sends
-     * `tmux detach-client` and zero termination signals, keeping the remote process running and its
-     * persisted locator available for reattachment.
+     * Close this phone's PTY only. A session-wide tmux detach would evict other controllers.
      */
     fun disconnectSession(sessionId: String, ended: Boolean = false) {
         if (destroyed.get()) return
-        val meta = synchronized(continuityLock) { sessionMeta[sessionId] }
         val snapshot = manager.disconnectSession(sessionId, ended = ended)
         emitImmediate(snapshot)
         emitContinuityImmediate()
-        runCleanupOffMain {
-            if (!ended &&
-                meta?.lifetimeMode == ProcessLifetimeMode.PERSISTENT &&
-                meta.tmuxSessionName != null
-            ) {
-                val conn = connectionProvider(meta.profileId)
-                tmuxManager.disconnectSession(conn, meta.tmuxSessionName)
-            }
-            releaseSessionResources(sessionId)
-        }
+        releaseSessionResourcesOffMain(sessionId)
     }
 
     fun onProfileDisconnected(profileId: String) {
@@ -1275,11 +1267,7 @@ class AndroidTerminalController(
         }
         emitImmediate(manager.snapshot())
         emitContinuityImmediate()
-        if (affectedIds.isNotEmpty()) {
-            runCleanupOffMain {
-                affectedIds.forEach { releaseSessionResources(it) }
-            }
-        }
+        affectedIds.forEach { releaseSessionResourcesOffMain(it) }
     }
 
     fun recordAlert(sessionId: String, alertId: String) {
@@ -1368,7 +1356,7 @@ class AndroidTerminalController(
                 controllerRole = ControllerRole.WRITER,
             )
         }
-        activatePtyChannel(sessionId, channel, attachBootstrap = null)
+        activatePtyChannel(sessionId, channel)
         emitContinuityImmediate()
     }
 
@@ -1384,13 +1372,7 @@ class AndroidTerminalController(
         role: ControllerRole,
         hadUncertainDelivery: Boolean,
     ) {
-        val channel = openPtyOrFail(sessionId, connection, cols, rows) ?: return
-        val attachCmd = if (role == ControllerRole.WRITER) {
-            "exec ${tmuxManager.buildAttachCommand(binding.sessionName)}\r"
-        } else {
-            val quoted = tmuxManager.shellQuote("=${binding.sessionName}")
-            "exec tmux attach-session -r -t $quoted\r"
-        }
+        val command = tmuxManager.buildAttachCommand(binding, readOnly = role != ControllerRole.WRITER)
 
         val now = System.currentTimeMillis()
         val continuityIdentity = ContinuitySessionIdentity(
@@ -1429,7 +1411,7 @@ class AndroidTerminalController(
             }
             val existingUncertain = persistedRecords[sessionId]?.uncertainAttemptIds.orEmpty()
             persistedRecords[sessionId] = PersistedContinuityRecord(
-                identity = continuityIdentity,
+                identity = persistedRecords[sessionId]?.identity ?: continuityIdentity,
                 lifetimeMode = ProcessLifetimeMode.PERSISTENT,
                 lastObservedAtMs = now,
                 tmuxBinding = binding,
@@ -1437,7 +1419,9 @@ class AndroidTerminalController(
             )
             savePersistedRecordsLocked()
         }
-        activatePtyChannel(sessionId, channel, attachBootstrap = attachCmd.toByteArray(Charsets.UTF_8))
+        // A failed attach must terminate the PTY, not leave an unrelated interactive shell.
+        val channel = openPtyOrFail(sessionId, connection, cols, rows, command) ?: return
+        activatePtyChannel(sessionId, channel)
         emitContinuityImmediate()
     }
 
@@ -1446,9 +1430,11 @@ class AndroidTerminalController(
         connection: SshConnection,
         cols: Int,
         rows: Int,
+        command: String? = null,
     ): TerminalChannel? {
         return try {
-            connection.openTerminal(cols, rows)
+            if (command == null) connection.openTerminal(cols, rows)
+            else connection.openPtyCommand(command, cols, rows)
         } catch (failure: SshFailure) {
             val problem = when (failure.reason) {
                 SshProblem.SHELL_DENIED -> SshProblem.SHELL_DENIED
@@ -1467,21 +1453,11 @@ class AndroidTerminalController(
     private fun activatePtyChannel(
         sessionId: String,
         channel: TerminalChannel,
-        attachBootstrap: ByteArray?,
     ) {
         if (destroyed.get() || isLocked() || !isSessionOpening(sessionId)) {
             closeQuietly(channel)
             failOrDisconnectIfOpening(sessionId, problem = null)
             return
-        }
-        if (attachBootstrap != null) {
-            try {
-                channel.write(attachBootstrap)
-            } catch (_: Exception) {
-                closeQuietly(channel)
-                failOrDisconnectIfOpening(sessionId, problem = SshProblem.UNREACHABLE)
-                return
-            }
         }
         val writer = createWriterExecutor(sessionId)
         channels[sessionId] = channel
@@ -1500,7 +1476,7 @@ class AndroidTerminalController(
 
     private fun isSessionWritable(sessionId: String): Boolean {
         return synchronized(continuityLock) {
-            val meta = sessionMeta[sessionId] ?: return@synchronized true
+            val meta = sessionMeta[sessionId] ?: return@synchronized false
             meta.controllerRole == ControllerRole.WRITER
         }
     }
@@ -1559,6 +1535,7 @@ class AndroidTerminalController(
                     } catch (_: Exception) {
                         -1
                     }
+                    if (channels[sessionId] !== channel) return@Thread
                     if (count < 0) {
                         break
                     }
@@ -1617,7 +1594,7 @@ class AndroidTerminalController(
                 }
             } finally {
                 rawChunk.fill(0)
-                readerThreads.remove(sessionId)
+                readerThreads.remove(sessionId, Thread.currentThread())
                 handleChannelDropped(sessionId, channel)
             }
         }, "mythen-term-read-${sessionId.take(8)}").apply {
@@ -1644,7 +1621,8 @@ class AndroidTerminalController(
         try {
             writer.execute {
                 try {
-                    if (destroyed.get() || isLocked() || !channel.active) {
+                    if (channels[sessionId] !== channel || writerExecutors[sessionId] !== writer) return@execute
+                    if (destroyed.get() || isLocked() || !channel.active || !isSessionWritable(sessionId)) {
                         manager.markBytesFlushed(sessionId, bytes.size)
                         if (!channel.active) {
                             handleChannelDropped(sessionId, channel)
@@ -1654,13 +1632,16 @@ class AndroidTerminalController(
                         return@execute
                     }
                     channel.write(bytes)
+                    if (channels[sessionId] !== channel) return@execute
                     manager.markBytesFlushed(sessionId, bytes.size)
                     emitImmediate(manager.snapshot())
                 } catch (_: Exception) {
                     // FR-015: Record uncertain dispatch without replaying bytes on reconnect.
                     recordUncertainWriteOnDrop(sessionId)
-                    manager.markBytesFlushed(sessionId, bytes.size)
+                    if (channels[sessionId] === channel) manager.markBytesFlushed(sessionId, bytes.size)
                     handleChannelDropped(sessionId, channel)
+                } finally {
+                    bytes.fill(0)
                 }
             }
         } catch (_: RejectedExecutionException) {
@@ -1683,11 +1664,9 @@ class AndroidTerminalController(
     }
 
     private fun handleChannelDropped(sessionId: String, channel: TerminalChannel) {
-        val removed = channels.remove(sessionId, channel)
-        if (removed) {
-            closeQuietly(channel)
-            shutdownWriter(sessionId)
-        }
+        if (!channels.remove(sessionId, channel)) return
+        shutdownWriter(sessionId)
+        closeQuietly(channel)
         if (destroyed.get()) return
         val session = manager.snapshot().sessions.find { it.identity.sessionId == sessionId }
         if (session != null &&
@@ -1695,7 +1674,7 @@ class AndroidTerminalController(
         ) {
             emitImmediate(manager.disconnectSession(sessionId, ended = false))
             emitContinuityImmediate()
-        } else if (removed) {
+        } else {
             emitImmediate(manager.snapshot())
             emitContinuityImmediate()
         }
@@ -1722,14 +1701,13 @@ class AndroidTerminalController(
     }
 
     private fun releaseSessionResourcesOffMain(sessionId: String) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            runCleanupOffMain { releaseSessionResources(sessionId) }
-        } else {
-            releaseSessionResources(sessionId)
-        }
+        // Remove the old resources now, before the user can reattach using the same locator.
+        releaseSessionResources(sessionId)
     }
 
     private fun releaseSessionResources(sessionId: String) {
+        val channel = channels.remove(sessionId)
+        shutdownWriter(sessionId)
         openThreads.remove(sessionId)?.let { thread ->
             if (thread !== Thread.currentThread()) {
                 runCatching { thread.interrupt() }
@@ -1740,11 +1718,9 @@ class AndroidTerminalController(
                 runCatching { thread.interrupt() }
             }
         }
-        val channel = channels.remove(sessionId)
         if (channel != null) {
-            closeQuietly(channel)
+            runCleanupOffMain { closeQuietly(channel) }
         }
-        shutdownWriter(sessionId)
     }
 
     private fun shutdownWriter(sessionId: String) {
@@ -1841,7 +1817,7 @@ class AndroidTerminalController(
     }
 
     private fun closeQuietly(channel: TerminalChannel) {
-        runCatching { channel.close() }
+        runCatching { tmuxManager.disconnectSession(channel) }
     }
 
     private fun monotonicMs(): Long = System.nanoTime() / 1_000_000L

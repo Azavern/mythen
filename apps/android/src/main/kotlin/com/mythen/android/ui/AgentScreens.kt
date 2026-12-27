@@ -178,6 +178,7 @@ internal fun ProviderCliGuideScreen(
     onCancelLiveTest: (CliTool) -> Unit,
     onApproveLiveTest: (CliTool, String) -> Unit,
     onConfirmManualReply: (CliTool, Boolean) -> Unit,
+    onOpenCodex: () -> Unit,
     onOpenAgentPreview: ((CliTool) -> Unit)? = null,
     isLiveMode: Boolean = true,
     hostConnected: Boolean = false,
@@ -367,7 +368,7 @@ internal fun ProviderCliGuideScreen(
                         IconButton(
                             onClick = { infoToolName = spec.tool.name },
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(MythenSpacing.minTouch)
                                 .clip(CircleShape)
                                 .background(semantic.surfaceSubtle),
                         ) {
@@ -391,7 +392,7 @@ internal fun ProviderCliGuideScreen(
 
                     val noteText = route?.note
                     Text(
-                        text = if (!noteText.isNullOrBlank()) noteText else labels.terminalOnlyCliNote,
+                        text = labels.routeNoteText(noteText),
                         style = MaterialTheme.typography.bodySmall,
                         color = semantic.subtleText,
                     )
@@ -405,6 +406,14 @@ internal fun ProviderCliGuideScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
                     ) {
+                        if (spec.tool == CliTool.CODEX && isLiveMode) {
+                            PrimaryButton(
+                                text = labels.openCodex,
+                                enabled = hostConnected && !discoveryInProgress,
+                                onClick = onOpenCodex,
+                                icon = Icons.Rounded.VerifiedUser,
+                            )
+                        }
                         if (tmuxAvailable && onOpenPersistentTmux != null) {
                             PrimaryButton(
                                 text = labels.openPersistentTmux,
@@ -513,15 +522,15 @@ internal fun ProviderCliGuideScreen(
                     }
                     SummaryRow(
                         label = labels.experimentLabel,
-                        value = infoSpec.experimentSummary,
+                        value = labels.experimentSummary(infoSpec),
                     )
                     SummaryRow(
                         label = labels.loginSeparationLabel,
-                        value = infoSpec.loginSeparationNote,
+                        value = labels.loginSeparationNote(infoSpec),
                     )
                     SummaryRow(
                         label = labels.removalLabel,
-                        value = infoSpec.uninstallHint,
+                        value = labels.uninstallHint(infoSpec),
                     )
                     SummaryRow(
                         label = labels.verifiedDateLabel,
@@ -590,7 +599,7 @@ internal fun ProviderCliGuideScreen(
                 )
 
                 Text(
-                    text = preview.promptSummary,
+                    text = labels.promptSummaryText(preview.promptSummary),
                     style = MaterialTheme.typography.bodySmall,
                     color = semantic.subtleText,
                 )
@@ -744,7 +753,7 @@ internal fun AgentSupervisionScreen(
         // Terminal-only fallback banner
         if (!run.capabilities.hasStructuredControl || run.fallbackReason != null) {
             StatusBanner(
-                text = "${labels.fallbackTitle}: ${run.fallbackReason ?: labels.fallbackBody}",
+                text = "${labels.fallbackTitle}: ${labels.fallbackReasonText(run.fallbackReason)}",
                 icon = Icons.Rounded.WarningAmber,
                 tone = StatusTone.WARNING,
                 politeLiveRegion = true,

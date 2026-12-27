@@ -85,7 +85,7 @@ class TerminalContractTest {
         val expected = root["expected"]!!.jsonObject
 
         for (layout in SessionLayout.entries) {
-            val manager = TerminalWorkspaceManager()
+            val manager = TerminalWorkspaceManager(captureFixtureJournal = true)
             manager.setLayout(layout)
 
             for (item in sessionsJson) {
@@ -323,8 +323,28 @@ class TerminalContractTest {
     }
 
     @Test
+    fun inputAuthorityAndPendingPasteCannotSurviveDetach() {
+        val manager = TerminalWorkspaceManager()
+        val target = identity("A1", "prof-a", "Host A", "Build")
+        manager.openSession(target)
+        manager.markActive("A1")
+        assertTrue(manager.isSelectedActive("A1"))
+        assertTrue(manager.queueAndSendInput("A1", "synthetic-secret") is SendResult.Accepted)
+        assertTrue(manager.snapshot().journal.isEmpty())
+        manager.requestPastePreview("A1", "another-secret")
+        manager.disconnectSession("A1")
+        manager.markActive("A1")
+        assertFalse(manager.isSelectedActive("A1"))
+        manager.openSession(target)
+        manager.markActive("A1")
+        assertTrue(manager.confirmPaste("A1") is SendResult.Refused)
+        manager.openSession(identity("B1", "prof-b", "Host B", "Build"))
+        assertFalse(manager.isSelectedActive("A1"))
+    }
+
+    @Test
     fun resizeBackpressureFrozenPasteAndReadOnlyRules() {
-        val manager = TerminalWorkspaceManager(maxQueuedBytesPerSession = 100)
+        val manager = TerminalWorkspaceManager(maxQueuedBytesPerSession = 100, captureFixtureJournal = true)
         manager.openSession(identity("A1", "prof-a", "Host A", "One"))
         manager.openSession(identity("B1", "prof-b", "Host B", "Two"))
         manager.markActive("A1")

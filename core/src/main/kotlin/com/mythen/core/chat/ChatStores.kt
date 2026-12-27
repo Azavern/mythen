@@ -2,9 +2,12 @@ package com.mythen.core.chat
 
 import com.mythen.core.ProtectedStorage
 import com.mythen.core.StorageReadResult
+import com.mythen.core.ssh.SshProfile
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
+import java.security.MessageDigest
+import java.util.Base64
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
@@ -282,6 +285,33 @@ class DeviceEncryptedChatStore(
             null -> StoreResult.Ok(next)
             else -> saveErr
         }
+    }
+
+    /** Restore the complete batch or nothing. Never replace an existing conversation. */
+    @Synchronized
+    fun importDeviceThreads(threads: List<ChatConversation>): StoreResult<Unit> {
+        if (threads.isEmpty()) return StoreResult.Ok(Unit)
+        if (threads.any { it.scope.storeKind != kind }) return StoreResult.Denied("store_kind_mismatch")
+        val catalog = when (val loaded = loadCatalog()) {
+            is CatalogLoad.Ready -> loaded.catalog
+            is CatalogLoad.Failure -> return loaded.error
+        }
+        val ids = catalog.conversations.mapTo(mutableSetOf()) { it.scope }
+        if (threads.any { !ids.add(it.scope) }) return StoreResult.Conflict("conversation_already_exists")
+        return saveCatalog(catalog.copy(conversations = catalog.conversations + threads)) ?: StoreResult.Ok(Unit)
+    }
+
+    /** Roll back only the exact conversations added by a failed multi-store restore batch. */
+    @Synchronized
+    fun removeImportedThreads(scopes: Set<ChatScope>): StoreResult<Unit> {
+        if (scopes.isEmpty()) return StoreResult.Ok(Unit)
+        val catalog = when (val loaded = loadCatalog()) {
+            is CatalogLoad.Ready -> loaded.catalog
+            is CatalogLoad.Failure -> return loaded.error
+        }
+        val remaining = catalog.conversations.filterNot { it.scope in scopes }
+        if (remaining.size == catalog.conversations.size) return StoreResult.Ok(Unit)
+        return saveCatalog(catalog.copy(conversations = remaining)) ?: StoreResult.Ok(Unit)
     }
 
     private sealed class CatalogLoad {
@@ -628,8 +658,22 @@ class VpsSqliteChatStore(
     private val readOnlyFallback: VpsReadOnlyFallbackReader? = null,
     private val timeoutMs: Long = 15_000L,
     private val maxOutputBytes: Int = 262_144,
+    private val verifiedProfile: SshProfile? = null,
 ) : ChatStore {
     override val kind: ChatStoreKind = ChatStoreKind.VPS_SQLITE
+
+    // Local profile UUIDs are random on each device. Only the remote database uses this
+    // destination-scoped name. The authenticated account and workspace remain separate SQL keys.
+    private val historyNamespace = verifiedProfile?.let { profile ->
+        profile.pin?.let { pin ->
+            val destination = listOf(
+                profile.target.normalizedHost, profile.target.port.toString(), profile.target.account,
+                pin.algorithm, pin.fingerprint,
+            ).joinToString("\u0000")
+            val digest = MessageDigest.getInstance("SHA-256").digest(destination.encodeToByteArray())
+            "history-v1-" + Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+        }
+    }
 
     @Volatile
     var writerMode: VpsWriterMode = VpsWriterMode.UNKNOWN
@@ -693,7 +737,7 @@ class VpsSqliteChatStore(
         val reqJson = buildJsonObject {
             put("op", "list")
             put("principal", principal)
-            put("profile_id", profileId)
+            putHistoryScope(profileId)
             put("workspace", workspace)
         }
         return when (val res = invokeScript(reqJson, isWrite = false)) {
@@ -812,6 +856,7 @@ class VpsSqliteChatStore(
                     ?: return StoreResult.Unavailable("missing_committed_conversation")
                 val parsed = parseConversationElement(convEl)
                     ?: return StoreResult.Unavailable("malformed_committed_conversation")
+                if (parsed.scope != scope) return StoreResult.Denied("scope_mismatch")
                 StoreResult.Ok(parsed)
             }
             is ScriptInvoke.Err -> res.error
@@ -925,6 +970,7 @@ class VpsSqliteChatStore(
                     ?: return StoreResult.Unavailable("missing_closed_conversation")
                 val parsed = parseConversationElement(convEl)
                     ?: return StoreResult.Unavailable("malformed_closed_conversation")
+                if (parsed.scope != scope) return StoreResult.Denied("scope_mismatch")
                 StoreResult.Ok(parsed)
             }
             is ScriptInvoke.Err -> res.error
@@ -936,6 +982,9 @@ class VpsSqliteChatStore(
         profileId: String,
         workspace: String,
     ): StoreResult<Nothing>? {
+        if (verifiedProfile != null && (historyNamespace == null ||
+                verifiedProfile.id != profileId || verifiedProfile.target.account != principal)
+        ) return StoreResult.Denied("history_binding_mismatch")
         val state = accessValidator(principal, profileId, workspace)
         if (!state.hostVerified) {
             return StoreResult.Denied("host_identity_unverified")
@@ -1063,9 +1112,13 @@ class VpsSqliteChatStore(
     private fun parseConversationElement(obj: JsonObject): ChatConversation? {
         return try {
             val scopeObj = obj["scope"]?.jsonObject ?: return null
+            val remoteProfile = scopeObj["profile_id"]?.jsonPrimitive?.content ?: return null
+            if (verifiedProfile != null && remoteProfile != historyNamespace && remoteProfile != verifiedProfile.id) {
+                return null
+            }
             val scope = ChatScope(
                 principal = scopeObj["principal"]?.jsonPrimitive?.content ?: return null,
-                profileId = scopeObj["profile_id"]?.jsonPrimitive?.content ?: return null,
+                profileId = verifiedProfile?.id ?: remoteProfile,
                 workspace = scopeObj["workspace"]?.jsonPrimitive?.content ?: return null,
                 storeKind = ChatStoreKind.VPS_SQLITE,
                 conversationId = scopeObj["conversation_id"]?.jsonPrimitive?.content ?: return null,
@@ -1130,9 +1183,15 @@ class VpsSqliteChatStore(
         }
     }
 
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putHistoryScope(profileId: String) {
+        put("profile_id", historyNamespace ?: profileId)
+        // Only this installation's own earlier UUID is a compatible fallback. Never import one.
+        if (historyNamespace != null) put("legacy_id", profileId)
+    }
+
     private fun kotlinx.serialization.json.JsonObjectBuilder.putScopeFields(scope: ChatScope) {
         put("principal", scope.principal)
-        put("profile_id", scope.profileId)
+        putHistoryScope(scope.profileId)
         put("workspace", scope.workspace)
         put("conversation_id", scope.conversationId)
     }
@@ -1225,6 +1284,14 @@ def ensure_schema(cur):
     return 1
 def row_to_msg(r):
     return {"message_id": r[0], "role": r[1], "text": r[2], "save_state": r[3], "created_at_ms": r[4], "recorded_at_ms": r[5], "model_route_id": r[6], "reported_model_id": r[7], "finish_reason": r[8], "incomplete_reason": r[9], "possible_charge": bool(r[10])}
+def history_id(cur):
+    pid = req["profile_id"]
+    if "legacy_id" not in req:
+        return pid
+    rows = cur.execute("SELECT profile_id FROM conversations WHERE principal=? AND profile_id IN (?,?) AND workspace=? AND conversation_id=?", (req["principal"], pid, req["legacy_id"], req["workspace"], req["conversation_id"])).fetchall()
+    if len(rows) > 1:
+        fail("revision_conflict")
+    return rows[0][0] if rows else pid
 def fetch_conv(cur, p, pid, ws, cid):
     crow = cur.execute("SELECT title, revision, model_route_id, created_at_ms, updated_at_ms, active FROM conversations WHERE principal=? AND profile_id=? AND workspace=? AND conversation_id=?", (p, pid, ws, cid)).fetchone()
     if crow is None:
@@ -1251,8 +1318,10 @@ try:
             cur.execute("ROLLBACK")
             fail("schema_incompatible", "unsupported_version", {"found_version": ver})
         p, pid, ws = req["principal"], req["profile_id"], req["workspace"]
-        cids = [r[0] for r in cur.execute("SELECT conversation_id FROM conversations WHERE principal=? AND profile_id=? AND workspace=? ORDER BY updated_at_ms DESC", (p, pid, ws)).fetchall()]
-        convs = [fetch_conv(cur, p, pid, ws, cid) for cid in cids]
+        rows = cur.execute("SELECT profile_id,conversation_id FROM conversations WHERE principal=? AND profile_id IN (?,?) AND workspace=? ORDER BY updated_at_ms DESC", (p, pid, req.get("legacy_id", pid), ws)).fetchall()
+        if len({cid for _, cid in rows}) != len(rows):
+            fail("revision_conflict")
+        convs = [fetch_conv(cur, p, owner, ws, cid) for owner, cid in rows]
         cur.execute("COMMIT")
         out({"ok": True, "conversations": [c for c in convs if c is not None]})
     elif op == "load":
@@ -1264,7 +1333,7 @@ try:
         if ver != 1:
             cur.execute("ROLLBACK")
             fail("schema_incompatible", "unsupported_version", {"found_version": ver})
-        conv = fetch_conv(cur, req["principal"], req["profile_id"], req["workspace"], req["conversation_id"])
+        conv = fetch_conv(cur, req["principal"], history_id(cur), req["workspace"], req["conversation_id"])
         cur.execute("COMMIT")
         out({"ok": True, "conversation": conv})
     elif op == "query":
@@ -1276,7 +1345,7 @@ try:
         if ver != 1:
             cur.execute("ROLLBACK")
             fail("schema_incompatible", "unsupported_version", {"found_version": ver})
-        p, pid, ws, cid, mid = req["principal"], req["profile_id"], req["workspace"], req["conversation_id"], req["message_id"]
+        p, pid, ws, cid, mid = req["principal"], history_id(cur), req["workspace"], req["conversation_id"], req["message_id"]
         crow = cur.execute("SELECT revision FROM conversations WHERE principal=? AND profile_id=? AND workspace=? AND conversation_id=?", (p, pid, ws, cid)).fetchone()
         rev = crow[0] if crow is not None else None
         mrow = cur.execute("SELECT message_id, role, text, save_state, created_at_ms, recorded_at_ms, model_route_id, reported_model_id, finish_reason, incomplete_reason, possible_charge FROM messages WHERE principal=? AND profile_id=? AND workspace=? AND conversation_id=? AND message_id=?", (p, pid, ws, cid, mid)).fetchone()
@@ -1291,7 +1360,7 @@ try:
         if ver != 1:
             cur.execute("ROLLBACK")
             fail("schema_incompatible", "unsupported_version", {"found_version": ver})
-        p, pid, ws, cid = req["principal"], req["profile_id"], req["workspace"], req["conversation_id"]
+        p, pid, ws, cid = req["principal"], history_id(cur), req["workspace"], req["conversation_id"]
         exp_rev = int(req["expected_revision"])
         now_ms = int(req["now_ms"])
         msg = req["message"]
@@ -1331,7 +1400,7 @@ try:
         if ver != 1:
             cur.execute("ROLLBACK")
             fail("schema_incompatible", "unsupported_version", {"found_version": ver})
-        p, pid, ws, cid = req["principal"], req["profile_id"], req["workspace"], req["conversation_id"]
+        p, pid, ws, cid = req["principal"], history_id(cur), req["workspace"], req["conversation_id"]
         exp_rev = int(req["expected_revision"])
         now_ms = int(req["now_ms"])
         crow = cur.execute("SELECT revision, updated_at_ms FROM conversations WHERE principal=? AND profile_id=? AND workspace=? AND conversation_id=?", (p, pid, ws, cid)).fetchone()
@@ -1354,7 +1423,7 @@ try:
         if ver != 1:
             cur.execute("ROLLBACK")
             fail("schema_incompatible", "unsupported_version", {"found_version": ver})
-        p, pid, ws, cid = req["principal"], req["profile_id"], req["workspace"], req["conversation_id"]
+        p, pid, ws, cid = req["principal"], history_id(cur), req["workspace"], req["conversation_id"]
         exp_rev = req.get("expected_revision")
         crow = cur.execute("SELECT revision FROM conversations WHERE principal=? AND profile_id=? AND workspace=? AND conversation_id=?", (p, pid, ws, cid)).fetchone()
         if crow is None:
@@ -1436,12 +1505,14 @@ class ChatCoordinator(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     private val storeMap: Map<ChatStoreKind, ChatStore> = stores.associateBy { it.kind }
-    private val unresolvedSaves = linkedMapOf<Pair<ChatScope, String>, UnresolvedSaveRecord>()
+    private val unresolvedSaves = java.util.concurrent.ConcurrentHashMap<Pair<ChatScope, String>, UnresolvedSaveRecord>()
 
     var preference: ChatStoragePreference = initialPreference
         private set
 
-    var inferenceInvocationCount: Int = 0
+    @Volatile var volatileGeneration = 0L
+        private set
+    @Volatile var inferenceInvocationCount: Int = 0
         private set
 
     @Synchronized
@@ -1476,7 +1547,6 @@ class ChatCoordinator(
     fun allUnresolvedSaves(): List<UnresolvedSaveRecord> =
         unresolvedSaves.values.toList()
 
-    @Synchronized
     fun sendTurn(
         scope: ChatScope,
         expectedRevision: Long,
@@ -1485,6 +1555,7 @@ class ChatCoordinator(
         assistantMessageId: String,
         route: ModelRouteProfile,
         title: String? = null,
+        generation: Long = volatileGeneration,
         inferenceRunner: () -> InferenceResult,
     ): ChatTurnOutcome {
         val store = storeMap[scope.storeKind]
@@ -1505,7 +1576,7 @@ class ChatCoordinator(
             possibleCharge = route.requiresCredential,
         )
 
-        val userAppend = store.appendMessage(
+        fun appendUser() = store.appendMessage(
             scope = scope,
             expectedRevision = expectedRevision,
             message = userMessage,
@@ -1514,6 +1585,12 @@ class ChatCoordinator(
             nowMs = now,
         )
 
+        val userAppend = if (scope.storeKind == ChatStoreKind.VOLATILE) {
+            synchronized(this) {
+                if (generation != volatileGeneration) return ChatTurnOutcome.RejectedBeforeInference("temporary_session_closed")
+                appendUser()
+            }
+        } else appendUser()
         val afterUserConv = when (userAppend) {
             is StoreResult.Ok -> userAppend.value
             is StoreResult.Conflict -> return ChatTurnOutcome.RejectedBeforeInference("user_save_conflict:${userAppend.reason}", userAppend)
@@ -1530,23 +1607,29 @@ class ChatCoordinator(
             assistantMessageId = assistantMessageId,
             route = route,
             title = title,
+            generation = generation,
             inferenceRunner = inferenceRunner,
         )
     }
 
-    @Synchronized
     fun deliverAssistantReplyAndSave(
         scope: ChatScope,
         expectedRevision: Long,
         assistantMessageId: String,
         route: ModelRouteProfile,
         title: String? = null,
+        generation: Long = volatileGeneration,
         inferenceRunner: () -> InferenceResult,
     ): ChatTurnOutcome {
         val store = storeMap[scope.storeKind]
             ?: return ChatTurnOutcome.RejectedBeforeInference("store_unavailable:${scope.storeKind}")
 
-        inferenceInvocationCount += 1
+        synchronized(this) {
+            if (scope.storeKind == ChatStoreKind.VOLATILE && generation != volatileGeneration) {
+                return ChatTurnOutcome.RejectedBeforeInference("temporary_session_closed")
+            }
+            inferenceInvocationCount += 1
+        }
         val rawResult = inferenceRunner()
 
         // Enforce tool-free Chat (FR-018, SEC-010).
@@ -1587,7 +1670,7 @@ class ChatCoordinator(
             possibleCharge = rawResult.possibleCharge,
         )
 
-        return when (
+        fun commitReply() = when (
             val appendRes = store.appendMessage(
                 scope = scope,
                 expectedRevision = expectedRevision,
@@ -1613,13 +1696,19 @@ class ChatCoordinator(
                 ChatTurnOutcome.ReplyReceivedSaveFailed(unresolved, rawResult, inert)
             }
         }
+        if (scope.storeKind != ChatStoreKind.VOLATILE) return commitReply()
+        return synchronized(this) {
+            if (generation == volatileGeneration) commitReply()
+            else ChatTurnOutcome.InferenceRejectedOrFailed(
+                InferenceResult(InferenceOutcome.ERROR, "", requestedModel = route.model, errorCode = "temporary_session_closed"),
+            )
+        }
     }
 
     /**
      * Retries saving a previously received assistant message ONLY against its original store.
      * Queries the target store by [messageId] first and never repeats model inference.
      */
-    @Synchronized
     fun retrySave(scope: ChatScope, messageId: String): RetrySaveOutcome {
         val key = scope to messageId
         val record = unresolvedSaves[key]
@@ -1687,6 +1776,7 @@ class ChatCoordinator(
 
     @Synchronized
     fun wipeVolatileState() {
+        volatileGeneration++
         (storeMap[ChatStoreKind.VOLATILE] as? VolatileMemoryChatStore)?.wipe()
         unresolvedSaves.keys.removeAll { it.first.storeKind == ChatStoreKind.VOLATILE }
     }

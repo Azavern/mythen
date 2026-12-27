@@ -509,6 +509,19 @@ class ChatAndProvidersTest {
     }
 
     @Test
+    fun restoredBatchConflictKeepsThePriorCatalogAndDoesNotPartiallyImport() {
+        val store = DeviceEncryptedChatStore(FakeProtectedStorage())
+        val scope = ChatScope("local-owner", "local-device", "personal", ChatStoreKind.DEVICE_ENCRYPTED, "restored")
+        val first = (store.appendMessage(scope, 0L, ChatMessage("user", ChatRole.USER, "saved", SaveState.SAVED, 1L))
+            as StoreResult.Ok).value
+        val second = first.copy(scope = scope.copy(conversationId = "second"))
+        assertTrue(store.importDeviceThreads(listOf(second, first)) is StoreResult.Conflict)
+        assertNull((store.loadConversation(second.scope) as StoreResult.Ok).value)
+        assertTrue(store.importDeviceThreads(listOf(second)) is StoreResult.Ok)
+        assertEquals(second, (store.loadConversation(second.scope) as StoreResult.Ok).value)
+    }
+
+    @Test
     fun futureOnlyPreferenceAndVolatileWipeEnforceSec016AndFr035ToFr036() {
         val storage = FakeProtectedStorage()
         val deviceStore = DeviceEncryptedChatStore(storage)
@@ -551,7 +564,11 @@ class ChatAndProvidersTest {
 
         // Volatile wipe clears all volatile conversations on lock/close.
         assertEquals(1, volatileStore.activeConversationCount())
-        coordinator.wipeVolatileState()
+        coordinator.sendTurn(volScope, 2L, "u4", "In flight", "a4", sampleRoute()) {
+            coordinator.wipeVolatileState()
+            InferenceResult(InferenceOutcome.VERIFIED_COMPLETE, "late", requestedModel = "gpt-5-mini")
+        }
+        assertTrue(coordinator.allUnresolvedSaves().isEmpty())
         assertEquals(0, volatileStore.activeConversationCount())
         assertEquals(1, vpsExec.rows.size)
         assertEquals(1, (deviceStore.listConversations("alice", "vps-a", "/srv") as StoreResult.Ok).value.size)
@@ -998,6 +1015,17 @@ class ChatAndProvidersTest {
         val afterMove = gate.executeApprovedTest(preview2.previewId, movedRoute, transport = countingTransport)
         assertTrue(afterMove is TestExecutionOutcome.Blocked)
         assertEquals(0, transportCalls)
+
+        val pathPreview = gate.prepareTestPreview(verifiedRoute, "vps-a", "alice-api").getOrThrow()
+        assertTrue(gate.executeApprovedTest(
+            pathPreview.previewId, verifiedRoute.copy(baseUrl = verifiedRoute.baseUrl + "/alternate"),
+            transport = countingTransport,
+        ) is TestExecutionOutcome.Blocked)
+        assertEquals(0, transportCalls)
+        val movedOrigin = (OriginValidator.validate(movedRoute.baseUrl, movedRoute.preset) as OriginCheckResult.Valid).origin
+        assertTrue(ProviderRequestBuilder.build(movedRoute, movedOrigin, emptyList()) is RequestBuildResult.Rejected)
+        val noKey = movedRoute.copy(preset = ProviderPreset.CUSTOM_COMPATIBLE, requiresCredential = false, credentialRefName = null)
+        assertTrue(ProviderRequestBuilder.build(noKey, movedOrigin, listOf(ChatPromptMessage(ChatRole.USER, "check"))) is RequestBuildResult.Ready)
 
         // Failed test preserves existing verified route unchanged.
         val preview3 = gate.prepareTestPreview(verifiedRoute, "vps-a", "alice-api").getOrThrow()

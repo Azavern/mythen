@@ -462,6 +462,7 @@ internal fun SessionSwitcherSection(
                             base
                                 .clip(RoundedCornerShape(MythenSpacing.controlRadius))
                                 .clickable(role = Role.Button) { expanded = !expanded }
+                                .heightIn(min = MythenSpacing.minTouch)
                                 .padding(vertical = 4.dp)
                         } else {
                             base
@@ -498,7 +499,7 @@ internal fun SessionSwitcherSection(
                 if (collapsible) {
                     IconButton(
                         onClick = { expanded = !expanded },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(MythenSpacing.minTouch),
                     ) {
                         Icon(
                             imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -1060,7 +1061,7 @@ private fun SessionRowActionButton(
         session.status.isLive() && onRequestDisconnect != null -> {
             IconButton(
                 onClick = { onRequestDisconnect(session.identity.sessionId) },
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(MythenSpacing.minTouch),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
@@ -1073,7 +1074,7 @@ private fun SessionRowActionButton(
         session.status.isFinished() && onRemoveSession != null -> {
             IconButton(
                 onClick = { onRemoveSession(session.identity.sessionId) },
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(MythenSpacing.minTouch),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
@@ -2298,7 +2299,7 @@ private fun ImmersiveTopStrip(
     ) {
         IconButton(
             onClick = onExitImmersive,
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.size(MythenSpacing.minTouch),
         ) {
             Icon(
                 imageVector = Icons.Rounded.FullscreenExit,
@@ -2363,7 +2364,7 @@ private fun ImmersiveTopStrip(
         )
         IconButton(
             onClick = onToggleComposer,
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.size(MythenSpacing.minTouch),
         ) {
             Icon(
                 imageVector = if (showComposer) Icons.Rounded.KeyboardHide else Icons.Rounded.Keyboard,
@@ -2374,7 +2375,7 @@ private fun ImmersiveTopStrip(
         }
         IconButton(
             onClick = onOpenSwitcher,
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.size(MythenSpacing.minTouch),
         ) {
             Icon(
                 imageVector = Icons.Rounded.SwapHoriz,
@@ -2396,7 +2397,8 @@ private fun ImmersiveChip(
     Surface(
         onClick = onClick,
         modifier = Modifier
-            .heightIn(min = 28.dp)
+            .widthIn(min = MythenSpacing.minTouch)
+            .heightIn(min = MythenSpacing.minTouch)
             .semantics { this.contentDescription = contentDescription },
         shape = RoundedCornerShape(6.dp),
         color = if (active) TerminalCursorFill else Color(0xFF222B38),
@@ -2429,12 +2431,15 @@ private fun FontSizeControlPill(
         color = semantic.neutralContainer,
     ) {
         Row(
-            modifier = Modifier.heightIn(min = 36.dp),
+            modifier = Modifier.heightIn(min = MythenSpacing.minTouch),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
+                    .widthIn(min = MythenSpacing.minTouch)
+                    .heightIn(min = MythenSpacing.minTouch)
                     .clickable(role = Role.Button, onClickLabel = smallerLabel, onClick = onSmaller)
+                    .semantics { contentDescription = smallerLabel }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -2451,7 +2456,10 @@ private fun FontSizeControlPill(
             )
             Box(
                 modifier = Modifier
+                    .widthIn(min = MythenSpacing.minTouch)
+                    .heightIn(min = MythenSpacing.minTouch)
                     .clickable(role = Role.Button, onClickLabel = largerLabel, onClick = onLarger)
+                    .semantics { contentDescription = largerLabel }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -3220,8 +3228,8 @@ private fun TerminalKeyChip(
 
     Surface(
         modifier = Modifier
-            .widthIn(min = minWidth)
-            .heightIn(min = 38.dp)
+            .widthIn(min = maxOf(minWidth, MythenSpacing.minTouch))
+            .heightIn(min = MythenSpacing.minTouch)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(8.dp))
             .clickable(
