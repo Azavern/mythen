@@ -1014,6 +1014,10 @@ class MainActivity : ComponentActivity() {
                                                             )
                                                             if (opened != null) showTerminal = true
                                                         },
+                                                        onSwitchServer = if (workspaceServers.size > 1) {
+                                                            { showHostPickerForTab = MainNavTab.AGENTS }
+                                                        } else null,
+                                                        onOpenSessions = { selectedTab = MainNavTab.SESSIONS },
                                                         showPracticeDiagnostics = false,
                                                     )
                                                 }
@@ -1107,6 +1111,10 @@ class MainActivity : ComponentActivity() {
                                                         onRetrySave = { convId, msgId ->
                                                             chatController.retrySave(convId, msgId)
                                                         },
+                                                        onSwitchServer = if (workspaceServers.size > 1) {
+                                                            { showHostPickerForTab = MainNavTab.CHAT }
+                                                        } else null,
+                                                        onOpenSessions = { selectedTab = MainNavTab.SESSIONS },
                                                     )
                                                 }
                                             }
@@ -1147,6 +1155,9 @@ class MainActivity : ComponentActivity() {
                                                         },
                                                         onCloseAlert = { alertController.closeOpenedAlert() },
                                                         onOpenNotifications = { showNotificationsScreen = true },
+                                                        onSwitchServer = if (workspaceServers.size > 1) {
+                                                            { showHostPickerForTab = MainNavTab.ACTIVITY }
+                                                        } else null,
                                                     )
                                                 }
                                             }

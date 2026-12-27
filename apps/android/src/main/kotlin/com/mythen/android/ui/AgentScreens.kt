@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Verified
@@ -192,6 +193,8 @@ internal fun ProviderCliGuideScreen(
     onCheckInstalledClis: (() -> Unit)? = null,
     onCheckSingleCli: ((CliTool) -> Unit)? = null,
     onOpenPersistentTmux: ((CliTool) -> Unit)? = null,
+    onSwitchServer: (() -> Unit)? = null,
+    onOpenSessions: (() -> Unit)? = null,
     showPracticeDiagnostics: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -207,6 +210,20 @@ internal fun ProviderCliGuideScreen(
         onBack = onBack,
         backLabel = labels.back,
         showDivider = true,
+        actions = {
+            if (onSwitchServer != null) {
+                IconButton(
+                    onClick = onSwitchServer,
+                    modifier = Modifier.size(MythenSpacing.minTouch),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapHoriz,
+                        contentDescription = if (isIndonesianLocale(labels)) "Ganti server" else "Switch server",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+        },
     ) {
         // Host identity & live read-only binary discovery card
         SurfaceCard {
@@ -256,6 +273,13 @@ internal fun ProviderCliGuideScreen(
                         tone = StatusTone.WARNING,
                         politeLiveRegion = true,
                     )
+                    if (onOpenSessions != null) {
+                        SecondaryTonalButton(
+                            text = if (isIndonesianLocale(labels)) "Buka Sesi untuk menghubungkan" else "Open Sessions to connect",
+                            icon = Icons.Rounded.Terminal,
+                            onClick = onOpenSessions,
+                        )
+                    }
                 } else if (discoveryError != null) {
                     StatusBanner(
                         text = labels.discoveryErrorText(discoveryError),
@@ -840,7 +864,7 @@ internal fun AgentSupervisionScreen(
             )
             if (lastAutonomyFeedback != null && !lastAutonomyFeedback.allowed) {
                 StatusBanner(
-                    text = lastAutonomyFeedback.reason ?: labels.autonomyNote,
+                    text = labels.autonomyReasonText(lastAutonomyFeedback.reason),
                     icon = Icons.Rounded.WarningAmber,
                     tone = StatusTone.WARNING,
                     politeLiveRegion = true,
@@ -852,7 +876,7 @@ internal fun AgentSupervisionScreen(
         if (lastDecisionResult != null) {
             val style = decisionStatusPresentation(lastDecisionResult.status)
             StatusBanner(
-                text = "${labels.decisionLabel(lastDecisionResult.status)}: ${lastDecisionResult.reason}",
+                text = "${labels.decisionLabel(lastDecisionResult.status)}: ${labels.decisionReasonText(lastDecisionResult.reason)}",
                 icon = style.icon,
                 tone = style.tone,
                 politeLiveRegion = true,

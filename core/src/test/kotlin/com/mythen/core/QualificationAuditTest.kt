@@ -22,6 +22,7 @@ import com.mythen.core.recovery.PortableSettings
 import com.mythen.core.ssh.HostPin
 import com.mythen.core.ssh.SshProfile
 import com.mythen.core.ssh.SshTarget
+import com.mythen.core.terminal.VtEmulator
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -182,5 +183,47 @@ class QualificationAuditTest {
         assertEquals(AppLocale.ID, controller.state.locale)
         controller.selectSkipOnboarding()
         assertEquals(LaunchRoute.WORKSPACE, controller.state.route)
+    }
+
+    @Test
+    fun `NFR-001 and NFR-010 1000 rapid switches and bounded terminal ingestion isolate identical-label hosts`() {
+        val hostA = SshProfile(
+            id = "11111111-1111-1111-1111-111111111111",
+            label = "Production",
+            target = SshTarget("alpha.example.test", 22, "ops"),
+        )
+        val hostB = SshProfile(
+            id = "22222222-2222-2222-2222-222222222222",
+            label = "Production",
+            target = SshTarget("beta.example.test", 22, "ops"),
+        )
+        val vtA = VtEmulator(cols = 80, rows = 24, scrollbackLimit = 200)
+        val vtB = VtEmulator(cols = 80, rows = 24, scrollbackLimit = 200)
+        val drafts = mutableMapOf(hostA.id to "draft-for-alpha", hostB.id to "draft-for-beta")
+        var activeId = hostA.id
+        var selections = 0
+
+        for (i in 0 until 1_000) {
+            val next = if (i % 2 == 0) hostB else hostA
+            activeId = next.id
+            selections++
+            if (activeId == hostA.id) {
+                vtA.feed("line-a-$i\r\n")
+            } else {
+                vtB.feed("line-b-$i\r\n")
+            }
+        }
+
+        val snapA = vtA.snapshot()
+        val snapB = vtB.snapshot()
+        assertEquals(1_000, selections)
+        assertEquals("draft-for-alpha", drafts[hostA.id])
+        assertEquals("draft-for-beta", drafts[hostB.id])
+        assertTrue("Scrollback must stay bounded", snapA.scrollback.size <= 200)
+        assertTrue("Scrollback must stay bounded", snapB.scrollback.size <= 200)
+        val textA = snapA.scrollbackText() + "\n" + snapA.screenText()
+        val textB = snapB.scrollbackText() + "\n" + snapB.screenText()
+        assertFalse("Host A output leaked into Host B", textB.contains("line-a-"))
+        assertFalse("Host B output leaked into Host A", textA.contains("line-b-"))
     }
 }

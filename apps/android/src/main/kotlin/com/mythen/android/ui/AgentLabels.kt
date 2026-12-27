@@ -242,4 +242,22 @@ internal class AgentLabels(private val id: Boolean) {
             "Balas dengan READY. (Tanpa berkas proyek, alat, atau riwayat chat terlampir)"
         else -> rawSummary
     }
+
+    fun autonomyReasonText(rawReason: String?): String = when {
+        rawReason.isNullOrBlank() -> autonomyNote
+        !id -> rawReason
+        rawReason.contains("outside verified limits", ignoreCase = true) ->
+            "Tingkat otonomi yang diminta di luar batas yang terverifikasi untuk rute ini."
+        else -> rawReason
+    }
+
+    fun decisionReasonText(rawReason: String): String = when {
+        !id -> rawReason
+        rawReason.equals("Action denied", ignoreCase = true) -> "Tindakan ditolak."
+        rawReason.contains("expired", ignoreCase = true) -> "Permintaan persetujuan sudah kedaluwarsa."
+        rawReason.contains("stale", ignoreCase = true) -> "Permintaan sudah usang karena status berubah."
+        rawReason.contains("not found", ignoreCase = true) -> "Permintaan persetujuan tidak ditemukan."
+        rawReason.contains("policy", ignoreCase = true) -> "Diblokir oleh kebijakan keamanan."
+        else -> rawReason
+    }
 }

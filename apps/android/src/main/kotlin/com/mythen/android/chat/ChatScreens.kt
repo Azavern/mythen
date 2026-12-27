@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -166,6 +167,8 @@ fun ChatScreen(
     onSendMessage: () -> Unit,
     onCloseConversation: (ChatScope) -> Unit,
     onRetrySave: (conversationId: String, messageId: String) -> Unit,
+    onSwitchServer: (() -> Unit)? = null,
+    onOpenSessions: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val labels = remember(isIndonesian) { ChatLabels(isIndonesian) }
@@ -194,14 +197,32 @@ fun ChatScreen(
         scrollable = false,
         contentPadding = PaddingValues(horizontal = MythenSpacing.lg, vertical = MythenSpacing.sm),
         actions = {
-            IconButton(onClick = onRefresh) {
+            if (onSwitchServer != null) {
+                IconButton(
+                    onClick = onSwitchServer,
+                    modifier = Modifier.size(MythenSpacing.minTouch),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapHoriz,
+                        contentDescription = if (isIndonesian) "Ganti server" else "Switch server",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+            IconButton(
+                onClick = onRefresh,
+                modifier = Modifier.size(MythenSpacing.minTouch),
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = labels.refresh,
                     tint = MaterialTheme.colorScheme.onBackground,
                 )
             }
-            IconButton(onClick = onOpenProviders) {
+            IconButton(
+                onClick = onOpenProviders,
+                modifier = Modifier.size(MythenSpacing.minTouch),
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = labels.configureRoutes,
@@ -224,6 +245,13 @@ fun ChatScreen(
                     icon = Icons.Rounded.WarningAmber,
                     tone = StatusTone.WARNING,
                 )
+                if (onOpenSessions != null) {
+                    SecondaryTonalButton(
+                        text = if (isIndonesian) "Buka Sesi" else "Open Sessions",
+                        icon = Icons.Rounded.Dns,
+                        onClick = onOpenSessions,
+                    )
+                }
                 if (state.conversations.isEmpty()) return@Column
             }
 
@@ -316,7 +344,15 @@ fun ChatScreen(
                     text = labels.vpsOfflineNotice,
                     icon = Icons.Rounded.CloudOff,
                     tone = StatusTone.WARNING,
+                    politeLiveRegion = true,
                 )
+                if (onOpenSessions != null) {
+                    QuietTextButton(
+                        text = if (isIndonesian) "Buka Sesi untuk menghubungkan" else "Open Sessions to connect",
+                        icon = Icons.Rounded.Dns,
+                        onClick = onOpenSessions,
+                    )
+                }
             }
 
             if (state.profileId != null && selectedRoute == null) {
@@ -1119,7 +1155,7 @@ fun ChatProvidersScreen(
                 SummaryRow(label = labels.executionAndDestinationLabel, value = preview.processingDestination, monospace = true)
                 SummaryRow(label = labels.modelIdLabel, value = preview.model, monospace = true)
                 SummaryRow(label = labels.credentialOwnerLabel, value = preview.credentialOwner)
-                SummaryRow(label = labels.promptSummaryLabel, value = preview.promptSummary)
+                SummaryRow(label = labels.promptSummaryLabel, value = labels.promptSummaryText(preview.promptSummary))
                 StatusBanner(
                     text = if (preview.possibleCharge) labels.possibleChargeWarning else labels.localNoChargeNote,
                     icon = if (preview.possibleCharge) Icons.Rounded.WarningAmber else Icons.Outlined.Info,

@@ -274,4 +274,11 @@ internal class ChatLabels(private val id: Boolean) {
         "inference_rejected" -> t("Model request was rejected by the endpoint. Check credentials and model name.", "Permintaan model ditolak oleh endpoint. Periksa kredensial dan nama model.")
         else -> detail ?: key
     }
+
+    fun promptSummaryText(rawSummary: String): String = when {
+        !id -> rawSummary
+        rawSummary.contains("Reply with READY", ignoreCase = true) ->
+            "Balas dengan READY. (Tanpa berkas proyek, alat, atau riwayat chat terlampir)"
+        else -> rawSummary
+    }
 }

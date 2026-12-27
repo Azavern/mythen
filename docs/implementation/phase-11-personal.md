@@ -16,9 +16,9 @@ Qualify all 53 personal Android requirements across Phases 02 to 11 (`FR-001` to
 | --- | --- | --- | --- | --- |
 | Automatic cleanup & revocation | `recovery/AndroidRecoveryController.kt`, `recovery/BackupCleanupScreens.kt`, `recovery/RecoveryLabels.kt`, `MainActivity.kt` | Added `runAutomaticCleanup()` executing one eligible batch with no extra prompt while an active grant exists, with prominent immediate revocation restoring confirmation mode. | FR-041 | `CleanupAndBackupTest` |
 | Compensating multi-store restore rollback | `chat/ChatStores.kt`, `ssh/AndroidSshController.kt`, `MainActivity.kt` | Pre-validates threads and settings before writing; rolls back newly added chats (`removeImportedThreads`), inactive profiles (`rollbackImportedProfiles`), and settings if a later category fails. | FR-044 | `CleanupAndBackupTest`, `MainActivity.kt` |
-| Qualification secret & cost audits | `core/src/test/kotlin/com/mythen/core/QualificationAuditTest.kt` | Three distinct synthetic secrets with begin/middle/end markers tested through controller events, encrypted archive export ciphertext, Activity/notification formatters, Telegram URL redaction, and exported sender script. Offline zero-spend access verified with donation endpoint unreachable. | NFR-005, NFR-008 | `QualificationAuditTest` |
+| Qualification secret, cost & soak audits | `core/src/test/kotlin/com/mythen/core/QualificationAuditTest.kt` | Three distinct synthetic secrets with begin/middle/end markers tested through controller events, encrypted archive export ciphertext, Activity/notification formatters, Telegram URL redaction, and exported sender script. Offline zero-spend access verified with donation endpoint unreachable. 1,000 rapid switches with bounded `VtEmulator` scrollback across identical-label hosts verified zero leaks. | NFR-001, NFR-005, NFR-008, NFR-010 | `QualificationAuditTest` |
 | Localization & accessibility hardening | `chat/ChatLabels.kt`, `chat/ChatScreens.kt`, `alerts/AlertLabels.kt`, `alerts/ActivityAlertScreens.kt`, `ui/AgentLabels.kt`, `ui/AgentScreens.kt`, `ui/MythenComponents.kt`, `ui/Screens.kt`, `ui/SshScreens.kt`, `ui/TerminalScreens.kt`, `recovery/RecoveryLabels.kt`, `recovery/BackupCleanupScreens.kt` | Mapped unmapped notice/activity/CLI/exclusion/rejection keys in EN and ID; raised interactive touch targets to `48.dp`; added `contentDescription` on font-size pill buttons; added `politeLiveRegion` on dynamic error/status banners; added `imePadding()` to `ProviderSetupSheet` and scrolling to `ArchivePasswordDialog`. | FR-024, NFR-006, NFR-007 | Static UI audit + `lintDebug`/`lintRelease` |
-| UI clarity polish (owner walkthrough) | `ui/AgentScreens.kt`, `ui/Screens.kt`, `chat/ChatScreens.kt`, `alerts/ActivityAlertScreens.kt`, `recovery/BackupCleanupScreens.kt`, `MainActivity.kt` | Replaced raw UUID store IDs with friendly names; single primary CTA per CLI card with shell commands in the `(i)` dialog; removed confusing back arrow on root `Agents` tab; added offline banner on `ChatProvidersScreen`; moved backup encryption/exclusions into an `(i)` dialog; styled Telegram notices as `StatusBanner`s with a setup-guide dialog and collapsible sender script card; demoted `SettingsHelpScreen` backup button; redesigned bottom navigation into a floating rounded pill bar showing labels only for the active tab (with TalkBack `contentDescription` on all tabs). | FR-024, NFR-006 | `assembleDebug`, `assembleRelease`, `lintDebug`, `lintRelease`, physical phone upgrade |
+| UI clarity polish (owner walkthrough) | `ui/AgentScreens.kt`, `ui/AgentLabels.kt`, `ui/Screens.kt`, `chat/ChatScreens.kt`, `chat/ChatLabels.kt`, `alerts/ActivityAlertScreens.kt`, `recovery/BackupCleanupScreens.kt`, `MainActivity.kt` | Replaced raw UUID store IDs with friendly names; single primary CTA per CLI card with shell commands in the `(i)` dialog; removed back arrows on root tabs while adding explicit `Switch server` (`SwapHoriz`, `48.dp`) and `Open Sessions` offline CTAs on `Agents`, `Chat`, and `Activity`; localized remaining autonomy/decision/prompt-summary messages; added offline banner on `ChatProvidersScreen`; moved backup encryption/exclusions into an `(i)` dialog; styled Telegram notices as `StatusBanner`s with a setup-guide dialog and collapsible sender script card; redesigned bottom navigation into a floating rounded pill bar with soft bottom fade showing labels only for the active tab (with TalkBack `contentDescription` on all tabs). | FR-024, NFR-006, NFR-007 | `assembleDebug`, `assembleRelease`, `lintDebug`, `lintRelease`, physical phone upgrade |
 | Release packaging & permissions | `apps/android/build.gradle.kts`, `apps/android/proguard-rules.pro`, `apps/android/src/main/AndroidManifest.xml`, `apps/android/src/main/res/xml/data_extraction_rules.xml` | `versionCode = 100`, `versionName = "1.0.0-rc.1"`, R8 minification and resource shrinking enabled on release, strict backup/transfer exclusions, and `INTERNET` + `POST_NOTIFICATIONS` only. | NFR-005, SEC-005 | `assembleRelease`, `aapt2 dump permissions` |
 
 ## 3. Deviations and honest limitations
@@ -26,7 +26,7 @@ Qualify all 53 personal Android requirements across Phases 02 to 11 (`FR-001` to
 - Automated JVM, Node, R8 release compilation, and Android Lint checks passed on Windows on 2026-12-27.
 - In-place upgrade-install (`adb -d install -r`), cold launch, memory check, process-death recovery (`am kill`), `font_scale 2.0 -> 1.0` crash check, and owner walkthrough were executed on the attached physical Android USB phone (details sanitized).
 - Release APK is built unsigned (`android-release-unsigned.apk`) because production signing keys are intentionally excluded from the repository and automated builds. Optional signing is read from environment variables only when provided.
-- Two pre-existing minor warnings remain non-blocking in Gradle output: `Json` instance reuse in `TerminalContractTest.kt` and one always-true condition in `TerminalScreens.kt:949`.
+- One pre-existing minor warning remains non-blocking in Gradle output: `Unnecessary safe call` on `probe?.tmuxVersion` at `TerminalScreens.kt:951`. (`:core` compiles with zero warnings after reusing `lenientJson` in `TerminalContractTest.kt`.)
 
 ## 4. Reproduction
 
@@ -40,7 +40,7 @@ node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs
 
 ### 5.1 Automated tests
 
-- **`:core:test` (`--offline --no-daemon`):** `BUILD SUCCESSFUL`, **128/128 passed** (0 failures, 0 errors, 0 skipped):
+- **`:core:test` (`--rerun-tasks --offline --no-daemon`):** `BUILD SUCCESSFUL`, **129/129 passed** (0 failures, 0 errors, 0 skipped):
   - `AgentSupervisionTest`: 14
   - `LiveSshAgentRunnerTest`: 5
   - `AlertsAndTelegramTest`: 6
@@ -50,7 +50,7 @@ node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs
   - `SessionContinuityTest`: 8
   - `FreeAccessAndRedactionTest`: 3
   - `OnboardingAndReplayTest`: 5
-  - `QualificationAuditTest`: 2
+  - `QualificationAuditTest`: 3
   - `CleanupAndBackupTest`: 11
   - `CodexStdioTest`: 2
   - `ProxyJumpAndExecTest`: 9
@@ -58,15 +58,15 @@ node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs
   - `SshSecurityAndIsolationTest`: 7
   - `TerminalContractTest`: 12
   - `VtEmulatorTest`: 9
-- **`node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs`:** **28/28 passed** (0 failures, `486.55 ms`).
-- **`:apps:android:assembleDebug`, `:apps:android:assembleRelease`, `:apps:android:lintDebug`, `:apps:android:lintRelease`:** `BUILD SUCCESSFUL in 2m 36s` (100 actionable tasks).
+- **`node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs`:** **28/28 passed** (0 failures, `446.85 ms`).
+- **`:apps:android:assembleDebug`, `:apps:android:assembleRelease`, `:apps:android:lintDebug`, `:apps:android:lintRelease`:** `BUILD SUCCESSFUL in 2m 48s` (100/100 actionable tasks executed).
 
 ### 5.2 APK provenance and permissions
 
 | Artifact | Size (bytes) | SHA-256 |
 | --- | --- | --- |
-| `apps/android/build/outputs/apk/debug/android-debug.apk` | `24012168` | `eb376b70661091bb863b99006eaa1931fc7ba1865c34ce2478649fa54d1e1e40` |
-| `apps/android/build/outputs/apk/release/android-release-unsigned.apk` | `4610535` | `bea43af48cd9da7c91ffd80d997f4b01d95f884c851bd7848a8622d9853e05bb` |
+| `apps/android/build/outputs/apk/debug/android-debug.apk` | `23372629` | `74f11cf8c7edf2c3515d63770de6ea6286afcfc6db2511c3d1f684954121f6bc` |
+| `apps/android/build/outputs/apk/release/android-release-unsigned.apk` | `4610535` | `0e447fe501ad1ee1b6bbf806fbf44268e28f2ac3905f02e201c4eb484fef31a3` |
 
 `aapt2 dump permissions` on both APKs reports package `com.mythen.app` with only `android.permission.INTERNET`, `android.permission.POST_NOTIFICATIONS`, and AndroidX internal `com.mythen.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 

@@ -28,6 +28,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class TerminalContractTest {
+    private val lenientJson = Json { ignoreUnknownKeys = true }
     private class FakeProtectedStorage : ProtectedStorage {
         var primary: ByteArray? = null
         var backup: ByteArray? = null
@@ -406,7 +407,7 @@ class TerminalContractTest {
         val legacyJson = """
             {"schemaVersion":1,"tutorialCompletedOrDismissed":true,"locale":"EN","lockEnabled":false,"lockTimeout":"OFF","completedSetupSteps":["s1"]}
         """.trimIndent()
-        val decoded = Json { ignoreUnknownKeys = true }.decodeFromString<PersistedAppState>(legacyJson)
+        val decoded = lenientJson.decodeFromString<PersistedAppState>(legacyJson)
         assertEquals("GROUPED_PANEL", decoded.sessionLayout)
 
         // Unknown sessionLayout value falls back to GROUPED_PANEL on load.

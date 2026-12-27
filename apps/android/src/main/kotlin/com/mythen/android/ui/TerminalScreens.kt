@@ -946,9 +946,9 @@ private fun LaunchLifetimeDialog(
                             )
                         }
                     }
-                    tmuxReady && probe != null -> {
+                    tmuxReady -> {
                         StatusBanner(
-                            text = labels.launchTmuxVerified(probe.tmuxVersion ?: "tmux"),
+                            text = labels.launchTmuxVerified(probe?.tmuxVersion ?: "tmux"),
                             icon = Icons.Rounded.CheckCircle,
                             tone = StatusTone.SUCCESS,
                         )

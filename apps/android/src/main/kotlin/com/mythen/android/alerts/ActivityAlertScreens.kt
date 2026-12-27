@@ -3,6 +3,7 @@ package com.mythen.android.alerts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -12,9 +13,12 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -64,6 +68,7 @@ fun ActivityScreen(
     onOpenAlert: (String) -> Unit,
     onCloseAlert: () -> Unit,
     onOpenNotifications: () -> Unit,
+    onSwitchServer: (() -> Unit)? = null,
 ) {
     val labels = remember(isIndonesian) { AlertLabels(isIndonesian) }
     val semantic = MythenThemeDefaults.semanticColors
@@ -78,6 +83,20 @@ fun ActivityScreen(
         onBack = onBack,
         backLabel = labels.back,
         showDivider = true,
+        actions = {
+            if (onSwitchServer != null) {
+                IconButton(
+                    onClick = onSwitchServer,
+                    modifier = Modifier.size(MythenSpacing.minTouch),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapHoriz,
+                        contentDescription = if (isIndonesian) "Ganti server" else "Switch server",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+        },
     ) {
         StatusBanner(
             text = labels.noApprovalButtonsNote,
