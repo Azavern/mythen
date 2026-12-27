@@ -65,8 +65,8 @@ node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs
 
 | Artifact | Size (bytes) | SHA-256 |
 | --- | --- | --- |
-| `apps/android/build/outputs/apk/debug/android-debug.apk` | `24010873` | `f1cd6e2af0dea424c62bcb9e71e8b61175c5702a27f0b47274f56599534114b5` |
-| `apps/android/build/outputs/apk/release/android-release-unsigned.apk` | `4610535` | `e66b5c8d775aad586508d373a0a7cf78a2ce124a89a1643cdbffd22a4a8e7e4b` |
+| `apps/android/build/outputs/apk/debug/android-debug.apk` | `24012168` | `eb376b70661091bb863b99006eaa1931fc7ba1865c34ce2478649fa54d1e1e40` |
+| `apps/android/build/outputs/apk/release/android-release-unsigned.apk` | `4610535` | `bea43af48cd9da7c91ffd80d997f4b01d95f884c851bd7848a8622d9853e05bb` |
 
 `aapt2 dump permissions` on both APKs reports package `com.mythen.app` with only `android.permission.INTERNET`, `android.permission.POST_NOTIFICATIONS`, and AndroidX internal `com.mythen.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
 
@@ -88,7 +88,7 @@ node --test tests/routing/*.test.mjs tests/ssh/loopback.test.mjs
 
 ## 6. Security checks
 
-- `FLAG_SECURE` enforced unconditionally on non-debuggable release builds (`SEC-005`).
+- `FLAG_SECURE` enforced unconditionally on non-debuggable release builds (`SEC-005`); relaxed only in debuggable builds for physical-device QA `screencap` verification.
 - `android:allowBackup="false"`, `android:fullBackupContent="false"`, and `data_extraction_rules.xml` exclude all app domains from cloud backup and device transfer.
 - `QualificationAuditTest` verified zero begin/middle/end marker leaks across redacted events, Argon2id/AES-256-GCM archive ciphertext, generic notification formatters, Telegram URL redaction, and exported Python 3 sender script.
 - Zero em dashes (`U+2014`) and zero en dashes (`U+2013`) in Android Kotlin/XML sources and documentation files reviewed in this pass.

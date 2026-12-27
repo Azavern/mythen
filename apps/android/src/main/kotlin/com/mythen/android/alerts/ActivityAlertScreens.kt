@@ -60,7 +60,7 @@ import java.util.TimeZone
 fun ActivityScreen(
     state: AlertUiState,
     isIndonesian: Boolean,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onOpenAlert: (String) -> Unit,
     onCloseAlert: () -> Unit,
     onOpenNotifications: () -> Unit,

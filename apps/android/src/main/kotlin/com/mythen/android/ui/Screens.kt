@@ -79,6 +79,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -122,6 +123,15 @@ fun MythenBottomNavigationBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Transparent,
+                        0.38f to scheme.background.copy(alpha = 0.88f),
+                        1.0f to scheme.background,
+                    ),
+                ),
+            )
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
@@ -129,9 +139,9 @@ fun MythenBottomNavigationBar(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
-            color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+            color = scheme.surfaceContainerHigh,
             border = BorderStroke(1.dp, semantic.borderSubtle),
-            shadowElevation = 10.dp,
+            shadowElevation = 12.dp,
             tonalElevation = 2.dp,
         ) {
             Row(

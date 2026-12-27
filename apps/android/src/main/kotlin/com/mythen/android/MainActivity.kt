@@ -405,7 +405,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // SEC-005: Always enforce FLAG_SECURE in release builds; allow screencap in debuggable builds for QA verification.
+        val isDebuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!isDebuggable) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         enableEdgeToEdge()
 
         storage = KeystoreProtectedStorage(applicationContext)
@@ -798,13 +802,15 @@ class MainActivity : ComponentActivity() {
                         }
 
                         else -> {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(bottom = if (showBottomNavigationBar) 80.dp else 0.dp)
-                                        .consumeWindowInsets(NavigationBarDefaults.windowInsets),
-                                ) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                com.mythen.android.ui.LocalBottomOverlayPadding provides if (showBottomNavigationBar) 88.dp else 0.dp,
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .consumeWindowInsets(NavigationBarDefaults.windowInsets),
+                                    ) {
                                     when (selectedTab) {
                                         MainNavTab.SESSIONS -> {
                                             if (showSsh) {
@@ -1077,13 +1083,7 @@ class MainActivity : ComponentActivity() {
                                                     ChatScreen(
                                                         state = displayedChat,
                                                         isIndonesian = useIndonesian,
-                                                        onBack = {
-                                                            if (workspaceServers.size > 1) {
-                                                                showHostPickerForTab = MainNavTab.CHAT
-                                                            } else {
-                                                                selectedTab = MainNavTab.SESSIONS
-                                                            }
-                                                        },
+                                                        onBack = null,
                                                         onRefresh = { chatController.refreshConversations() },
                                                         onOpenProviders = { showChatProviders = true },
                                                         onSelectConversation = { scope -> chatController.selectConversation(scope) },
@@ -1139,13 +1139,7 @@ class MainActivity : ComponentActivity() {
                                                     ActivityScreen(
                                                         state = alertState,
                                                         isIndonesian = useIndonesian,
-                                                        onBack = {
-                                                            if (workspaceServers.size > 1) {
-                                                                showHostPickerForTab = MainNavTab.ACTIVITY
-                                                            } else {
-                                                                selectedTab = MainNavTab.SESSIONS
-                                                            }
-                                                        },
+                                                        onBack = null,
                                                         onOpenAlert = { eventId ->
                                                             alertController.openAlert(eventId) { event ->
                                                                 checkAlertFreshnessLive(event)
@@ -1341,6 +1335,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                     )
                                 }
+                            }
                             }
                         }
                     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -119,6 +121,8 @@ private fun tonePalette(tone: StatusTone): TonePalette {
         )
     }
 }
+
+val LocalBottomOverlayPadding = staticCompositionLocalOf { 0.dp }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -203,6 +207,7 @@ fun MythenScaffold(
             }
         }
 
+        val bottomOverlay = LocalBottomOverlayPadding.current
         val bodyModifier = Modifier
             .widthIn(max = MythenSpacing.maxContentWidth)
             .fillMaxWidth()
@@ -216,8 +221,12 @@ fun MythenScaffold(
             modifier = bodyModifier,
             verticalArrangement = contentVerticalArrangement,
             horizontalAlignment = contentHorizontalAlignment,
-            content = content,
-        )
+        ) {
+            content()
+            if (bottomOverlay > 0.dp) {
+                Spacer(modifier = Modifier.height(bottomOverlay))
+            }
+        }
     }
 }
 

@@ -224,9 +224,21 @@ internal fun ProviderCliGuideScreen(
                     modifier = Modifier.weight(1f),
                 )
                 StatusPill(
-                    text = if (isLiveMode) labels.liveModeBadge else labels.simulatedBadge,
-                    icon = if (isLiveMode) Icons.Rounded.CloudDone else Icons.Rounded.Science,
-                    tone = if (isLiveMode) StatusTone.SUCCESS else StatusTone.ACCENT,
+                    text = when {
+                        !isLiveMode -> labels.simulatedBadge
+                        hostConnected -> labels.liveModeBadge
+                        else -> if (isIndonesianLocale(labels)) "Offline" else "Offline"
+                    },
+                    icon = when {
+                        !isLiveMode -> Icons.Rounded.Science
+                        hostConnected -> Icons.Rounded.CloudDone
+                        else -> Icons.Rounded.CloudOff
+                    },
+                    tone = when {
+                        !isLiveMode -> StatusTone.ACCENT
+                        hostConnected -> StatusTone.SUCCESS
+                        else -> StatusTone.WARNING
+                    },
                 )
             }
 

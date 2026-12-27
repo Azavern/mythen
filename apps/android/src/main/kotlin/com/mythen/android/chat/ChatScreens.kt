@@ -155,7 +155,7 @@ private fun storeKindIcon(kind: ChatStoreKind): ImageVector = when (kind) {
 fun ChatScreen(
     state: ChatUiState,
     isIndonesian: Boolean,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onRefresh: () -> Unit,
     onLoadVpsHistory: () -> Unit,
     onOpenProviders: () -> Unit,
@@ -285,12 +285,14 @@ fun ChatScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(MythenSpacing.sm),
                 ) {
-                    SecondaryTonalButton(
-                        text = labels.newConversation,
-                        onClick = { showNewChatDialog = true },
-                        icon = Icons.Rounded.Add,
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (state.conversations.isNotEmpty() || activeScope != null) {
+                        SecondaryTonalButton(
+                            text = labels.newConversation,
+                            onClick = { showNewChatDialog = true },
+                            icon = Icons.Rounded.Add,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     SecondaryTonalButton(
                         text = labels.configureRoutes,
                         onClick = onOpenProviders,
